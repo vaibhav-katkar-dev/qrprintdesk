@@ -934,108 +934,96 @@ window.openJobModal = async function(jobId) {
     ].join('');
 
     const content = `
-      <div style="display:grid;grid-template-columns:360px 1fr;gap:16px;height:100%;max-height:68vh;min-height:420px;overflow:hidden;">
-        <!-- LEFT PANE: Summary, Full Print Configuration & Merge -->
-        <div style="overflow-y:auto;padding-right:6px;display:flex;flex-direction:column;gap:10px;min-height:0;">
-          <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <div style="display:grid;grid-template-columns:450px 1fr;gap:18px;height:100%;min-height:0;overflow:hidden;">
+        <!-- LEFT PANE: Summary, Full Print Configuration & Merge (compact fit, no scroll needed on desktop) -->
+        <div style="overflow-y:auto;padding-right:4px;display:flex;flex-direction:column;gap:8px;min-height:0;">
+          <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
             <div>
-              <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:#1e40af;letter-spacing:0.5px;">Pickup Code</div>
-              <div style="font-size:11.5px;color:#3b82f6;margin-top:2px;">Verify at counter</div>
+              <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#1e40af;letter-spacing:0.5px;">Pickup Code</div>
+              <div style="font-size:11px;color:#3b82f6;margin-top:1px;">Customer · ${escHtml(o.customerName || 'Walk-in')}${o.customerPhone ? ' (' + escHtml(o.customerPhone) + ')' : ''}</div>
             </div>
-            <div class="pickup-badge" style="font-size:19px;padding:6px 14px;border-radius:8px;background:#ffffff;box-shadow:0 1px 3px rgba(37,99,235,0.15);">${escHtml(pickupCode)}</div>
+            <div class="pickup-badge" style="font-size:18px;padding:5px 12px;border-radius:8px;background:#ffffff;box-shadow:0 1px 3px rgba(37,99,235,0.15);">${escHtml(pickupCode)}</div>
           </div>
 
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-            <div class="job-detail-item" style="padding:8px 10px;">
-              <div class="job-detail-label" style="font-size:10px;">Customer</div>
-              <div class="job-detail-value" style="font-size:12.5px;">${escHtml(o.customerName || 'Walk-in')}</div>
-              ${o.customerPhone ? `<div class="job-detail-sub" style="font-size:10.5px;">${escHtml(o.customerPhone)}</div>` : ''}
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+            <div class="job-detail-item" style="padding:7px 9px;">
+              <div class="job-detail-label" style="font-size:9.5px;">Counter Total</div>
+              <div class="job-detail-value" style="font-size:13px;color:#059669;">Rs. ${o.amountRupees || '0.00'}</div>
             </div>
-            <div class="job-detail-item" style="padding:8px 10px;">
-              <div class="job-detail-label" style="font-size:10px;">Counter Total</div>
-              <div class="job-detail-value" style="font-size:13.5px;color:#059669;">Rs. ${o.amountRupees || '0.00'}</div>
-              <div class="job-detail-sub" style="font-size:10px;">${o.paymentMethod === 'COUNTER' ? 'Pay at Counter' : 'Direct / UPI'}</div>
+            <div class="job-detail-item" style="padding:7px 9px;">
+              <div class="job-detail-label" style="font-size:9.5px;">Status</div>
+              <div class="job-detail-value" style="font-size:11.5px;">${statusBadgeHtml(job.status)}</div>
             </div>
-            <div class="job-detail-item" style="padding:8px 10px;">
-              <div class="job-detail-label" style="font-size:10px;">Status</div>
-              <div class="job-detail-value" style="font-size:12px;">${statusBadgeHtml(job.status)}</div>
-              ${job.failureReason ? `<div class="job-detail-sub" style="color:#ef4444;font-size:10px;">${escHtml(job.failureReason)}</div>` : ''}
-            </div>
-            <div class="job-detail-item" style="padding:8px 10px;">
-              <div class="job-detail-label" style="font-size:10px;">Job Ref</div>
-              <div class="job-detail-value" style="font-family:monospace;font-size:11.5px;">#${escHtml((job.jobId || '').substring(0, 10))}</div>
-              <div class="job-detail-sub" style="font-size:10px;">${files.length} file(s)</div>
+            <div class="job-detail-item" style="padding:7px 9px;">
+              <div class="job-detail-label" style="font-size:9.5px;">Job Ref</div>
+              <div class="job-detail-value" style="font-family:monospace;font-size:11px;">#${escHtml((job.jobId || '').substring(0, 8))} · ${files.length}f</div>
             </div>
           </div>
+          ${job.failureReason ? `<div style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:11px;padding:5px 8px;border-radius:7px;">${escHtml(job.failureReason)}</div>` : ''}
 
           <!-- Full Printer & Print Settings Card -->
-          <div style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:11px 12px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-              <div style="font-size:11px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Full Print Settings</div>
-              <span style="font-size:10.5px;color:var(--text-dim);">Live override</span>
-            </div>
-
-            <div style="margin-bottom:8px;">
-              <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Target Printer</div>
-              <select id="override-printer-${jobId}" onchange="setJobPrinter('${jobId}', this.value)" class="form-select" style="width:100%;font-size:12px;padding:5px 8px;">
+          <div style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:9px 11px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <div style="font-size:10.5px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Full Print Settings</div>
+              <select id="override-printer-${jobId}" onchange="setJobPrinter('${jobId}', this.value)" class="form-select" style="width:230px;font-size:11.5px;padding:3px 7px;">
                 ${printerOptionsHtml}
               </select>
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:8px;">
-              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
-                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Paper Size</div>
-                <select id="override-paper-${jobId}" onchange="setJobPaperSize('${jobId}', this.value)" style="width:100%;font-size:11.5px;font-weight:700;border:none;background:transparent;outline:none;cursor:pointer;">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:6px;">
+              <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Paper Size</div>
+                <select id="override-paper-${jobId}" onchange="setJobPaperSize('${jobId}', this.value)" style="width:100%;font-size:11px;font-weight:700;border:none;background:transparent;outline:none;cursor:pointer;">
                   <option value="A4" ${activePaper === 'A4' ? 'selected' : ''}>A4 (Default)</option>
                   <option value="Letter" ${activePaper === 'Letter' ? 'selected' : ''}>Letter</option>
                   <option value="Legal" ${activePaper === 'Legal' ? 'selected' : ''}>Legal</option>
                   <option value="A3" ${activePaper === 'A3' ? 'selected' : ''}>A3</option>
                 </select>
               </div>
-              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
-                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Fit / Scale</div>
-                <select id="override-fit-${jobId}" onchange="setJobFitMode('${jobId}', this.value)" style="width:100%;font-size:11.5px;font-weight:700;border:none;background:transparent;outline:none;cursor:pointer;">
-                  <option value="fit" ${activeFit === 'fit' ? 'selected' : ''}>Fit to Page</option>
-                  <option value="shrink" ${activeFit === 'shrink' ? 'selected' : ''}>Shrink Oversized</option>
-                  <option value="noscale" ${activeFit === 'noscale' ? 'selected' : ''}>Actual Size (100%)</option>
+              <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Fit / Scale</div>
+                <select id="override-fit-${jobId}" onchange="setJobFitMode('${jobId}', this.value)" style="width:100%;font-size:11px;font-weight:700;border:none;background:transparent;outline:none;cursor:pointer;">
+                  <option value="fit" ${activeFit === 'fit' ? 'selected' : ''}>Fit Page</option>
+                  <option value="shrink" ${activeFit === 'shrink' ? 'selected' : ''}>Shrink Only</option>
+                  <option value="noscale" ${activeFit === 'noscale' ? 'selected' : ''}>100% Actual</option>
                 </select>
               </div>
-              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
-                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Print Sides</div>
-                <button type="button" id="override-duplex-${jobId}" class="btn btn-xs ${activeDuplex === 'duplexlong' ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobDuplex('${jobId}')" style="width:100%;">
+              <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Print Sides</div>
+                <button type="button" id="override-duplex-${jobId}" class="btn btn-xs ${activeDuplex === 'duplexlong' ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobDuplex('${jobId}')" style="width:100%;font-size:10.5px;">
                   ${activeDuplex === 'duplexlong' ? 'Both Sides' : 'Single Side'}
                 </button>
               </div>
-              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
-                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Page Layout</div>
-                <button type="button" id="override-layout-${jobId}" class="btn btn-xs ${activeLayout === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobLayout('${jobId}')" style="width:100%;">
+              <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Page Layout</div>
+                <button type="button" id="override-layout-${jobId}" class="btn btn-xs ${activeLayout === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobLayout('${jobId}')" style="width:100%;font-size:10.5px;">
                   ${activeLayout === 2 ? '2 on 1 (Eco)' : '1 Per Sheet'}
                 </button>
               </div>
-              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
-                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Stamp Margin</div>
-                <button type="button" id="override-stamp-${jobId}" class="btn btn-xs ${activeStamp ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobStamp('${jobId}')" style="width:100%;">
+              <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Stamp Margin</div>
+                <button type="button" id="override-stamp-${jobId}" class="btn btn-xs ${activeStamp ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobStamp('${jobId}')" style="width:100%;font-size:10.5px;">
                   ${activeStamp ? 'Stamp (3.5")' : 'Standard'}
                 </button>
               </div>
-              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
-                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Photo Enhance</div>
-                <button type="button" id="override-enhance-${jobId}" class="btn btn-xs ${activeEnhance ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobAutoEnhance('${jobId}')" style="width:100%;">
-                  ${activeEnhance ? 'Auto-Enhance ON' : 'Original Raw'}
+              <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Photo Enhance</div>
+                <button type="button" id="override-enhance-${jobId}" class="btn btn-xs ${activeEnhance ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobAutoEnhance('${jobId}')" style="width:100%;font-size:10.5px;">
+                  ${activeEnhance ? 'Enhance ON' : 'Raw Photo'}
                 </button>
               </div>
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
-              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
-                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Set All Files Color</div>
+            <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:6px;">
+              <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">All Files Color</div>
                 <div style="display:flex;gap:4px;">
-                  <button type="button" class="btn btn-xs btn-secondary" style="flex:1;" onclick="applyGlobalColorToJob('${jobId}', 'monochrome', ${files.length})">All B&amp;W</button>
-                  <button type="button" class="btn btn-xs btn-secondary" style="flex:1;" onclick="applyGlobalColorToJob('${jobId}', 'color', ${files.length})">All Color</button>
+                  <button type="button" class="btn btn-xs btn-secondary" style="flex:1;font-size:10.5px;" onclick="applyGlobalColorToJob('${jobId}', 'monochrome', ${files.length})">All B&amp;W</button>
+                  <button type="button" class="btn btn-xs btn-secondary" style="flex:1;font-size:10.5px;" onclick="applyGlobalColorToJob('${jobId}', 'color', ${files.length})">All Color</button>
                 </div>
               </div>
-              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
-                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Set All Files Copies</div>
+              <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">All Files Copies</div>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                   <button type="button" class="btn btn-xs btn-secondary" style="padding:2px 9px;" onclick="adjustJobGlobalCopies('${jobId}', -1, ${files.length})">-</button>
                   <span id="override-global-copies-${jobId}" style="font-size:12px;font-weight:800;color:#0f172a;">${activeCopies}</span>
@@ -1047,39 +1035,38 @@ window.openJobModal = async function(jobId) {
 
           ${files.length >= 2 ? `
           <!-- Merge Selected Documents onto 1 A4 Sheet -->
-          <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:11px 12px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;">
+          <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:9px 11px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px;">
               <div>
-                <div style="font-size:11px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Merge 2-on-1</div>
-                <div id="merge-count-label-${jobId}" style="font-size:10.5px;color:var(--text-muted);">Check 2+ docs on right</div>
+                <div style="font-size:10.5px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Merge 2-on-1 · <span id="merge-count-label-${jobId}" style="font-weight:600;color:var(--text-muted);text-transform:none;">Check 2+ docs on right</span></div>
               </div>
               <button type="button" class="btn btn-xs btn-secondary" onclick="selectAllMergeFiles('${jobId}')">Select All (${files.length})</button>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;margin-bottom:8px;">
-              <div style="background:#ffffff;padding:5px 6px;border-radius:6px;border:1px solid var(--border);">
-                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Layout</div>
-                <button type="button" id="vmo-orient-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;font-size:10px;padding:3px;" onclick="toggleVendorMergeOption('${jobId}', 'orientation')">
+            <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;margin-bottom:7px;">
+              <div style="background:#ffffff;padding:4px 6px;border-radius:6px;border:1px solid var(--border);">
+                <div style="font-size:9px;font-weight:700;color:var(--text-muted);margin-bottom:2px;">Layout</div>
+                <button type="button" id="vmo-orient-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;font-size:10px;padding:2px;" onclick="toggleVendorMergeOption('${jobId}', 'orientation')">
                   ${vmo.orientation === 'landscape' ? 'Side-by-Side' : 'Top/Bottom'}
                 </button>
               </div>
-              <div style="background:#ffffff;padding:5px 6px;border-radius:6px;border:1px solid var(--border);">
-                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Margin</div>
-                <button type="button" id="vmo-margin-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;font-size:10px;padding:3px;" onclick="toggleVendorMergeOption('${jobId}', 'marginPt')">
+              <div style="background:#ffffff;padding:4px 6px;border-radius:6px;border:1px solid var(--border);">
+                <div style="font-size:9px;font-weight:700;color:var(--text-muted);margin-bottom:2px;">Margin</div>
+                <button type="button" id="vmo-margin-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;font-size:10px;padding:2px;" onclick="toggleVendorMergeOption('${jobId}', 'marginPt')">
                   ${vmo.marginPt === 0 ? 'Borderless' : (vmo.marginPt <= 8 ? 'Tight' : 'Normal')}
                 </button>
               </div>
-              <div style="background:#ffffff;padding:5px 6px;border-radius:6px;border:1px solid var(--border);">
-                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Cut Line</div>
-                <button type="button" id="vmo-border-${jobId}" class="btn btn-xs ${vmo.drawBorder ? 'btn-primary' : 'btn-secondary'}" style="width:100%;font-size:10px;padding:3px;" onclick="toggleVendorMergeOption('${jobId}', 'drawBorder')">
+              <div style="background:#ffffff;padding:4px 6px;border-radius:6px;border:1px solid var(--border);">
+                <div style="font-size:9px;font-weight:700;color:var(--text-muted);margin-bottom:2px;">Cut Line</div>
+                <button type="button" id="vmo-border-${jobId}" class="btn btn-xs ${vmo.drawBorder ? 'btn-primary' : 'btn-secondary'}" style="width:100%;font-size:10px;padding:2px;" onclick="toggleVendorMergeOption('${jobId}', 'drawBorder')">
                   ${vmo.drawBorder ? 'On' : 'Off'}
                 </button>
               </div>
             </div>
             <div style="display:flex;gap:6px;">
-              <button type="button" id="btn-merge-preview-${jobId}" class="btn btn-secondary btn-xs" style="flex:1;padding:6px;" onclick="runVendorMergeAction('${jobId}', 'preview')">
+              <button type="button" id="btn-merge-preview-${jobId}" class="btn btn-secondary btn-xs" style="flex:1;padding:5px;" onclick="runVendorMergeAction('${jobId}', 'preview')">
                 Preview Merge
               </button>
-              <button type="button" id="btn-merge-print-${jobId}" class="btn btn-primary btn-xs" style="flex:1;padding:6px;" onclick="runVendorMergeAction('${jobId}', 'print')">
+              <button type="button" id="btn-merge-print-${jobId}" class="btn btn-primary btn-xs" style="flex:1;padding:5px;" onclick="runVendorMergeAction('${jobId}', 'print')">
                 Print Merged
               </button>
             </div>
@@ -1087,7 +1074,7 @@ window.openJobModal = async function(jobId) {
         </div>
 
         <!-- RIGHT PANE: Scrollable Document List with Instant Preview & Per-File Overrides -->
-        <div style="overflow-y:auto;padding-right:6px;display:flex;flex-direction:column;min-height:0;">
+        <div style="overflow-y:auto;padding-left:16px;border-left:1px solid #e2e8f0;padding-right:6px;display:flex;flex-direction:column;min-height:0;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;position:sticky;top:0;background:#ffffff;padding-bottom:6px;z-index:2;border-bottom:1px solid #f1f5f9;">
             <div class="job-detail-label" style="margin:0;">Documents (${files.length})</div>
             <span style="font-size:11px;color:var(--text-dim);">View instantly or override per-file color, copies &amp; pages</span>
@@ -1491,7 +1478,7 @@ window.toggleJobAutoEnhance = function(jobId) {
   const btn = document.getElementById(`override-enhance-${jobId}`);
   if (btn) {
     btn.className = `btn btn-xs ${next ? 'btn-primary' : 'btn-secondary'}`;
-    btn.innerText = next ? 'Auto-Enhance ON' : 'Original Raw';
+    btn.innerText = next ? 'Enhance ON' : 'Raw Photo';
   }
 };
 

@@ -13,15 +13,20 @@ Write-Host "=========================================================="
 Write-Host "  Building QrPrintDesk Vendor Desktop Installer"
 Write-Host "=========================================================="
 
-# 1. Ensure fresh app code inside dist/resources/app
+# 1. Ensure fresh app code inside dist/resources/app (remove stale folders first so Copy-Item never nests src\src)
 Write-Host "1. Synchronizing latest source code into app bundle..."
 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
 New-Item -ItemType Directory -Force -Path $installerDir | Out-Null
 
-Copy-Item -Path (Join-Path $scriptDir 'src') -Destination (Join-Path $appDir 'src') -Recurse -Force
-Copy-Item -Path (Join-Path $scriptDir 'assets') -Destination (Join-Path $appDir 'assets') -Recurse -Force
-if (Test-Path (Join-Path $scriptDir 'bin')) {
-    Copy-Item -Path (Join-Path $scriptDir 'bin') -Destination (Join-Path $appDir 'bin') -Recurse -Force
+foreach ($folder in @('src', 'assets', 'bin')) {
+    $destFolder = Join-Path $appDir $folder
+    if (Test-Path $destFolder) {
+        Remove-Item -Path $destFolder -Recurse -Force
+    }
+    $srcFolder = Join-Path $scriptDir $folder
+    if (Test-Path $srcFolder) {
+        Copy-Item -Path $srcFolder -Destination $appDir -Recurse -Force
+    }
 }
 Copy-Item -Path (Join-Path $scriptDir 'package.json') -Destination (Join-Path $appDir 'package.json') -Force
 
@@ -42,6 +47,8 @@ SolidCompression=yes
 SetupIconFile=$iconPath
 UninstallDisplayIcon={app}\QrPrintDesk.exe
 PrivilegesRequired=admin
+CloseApplications=force
+RestartApplications=yes
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; GroupDescription: "Additional Icons:"
