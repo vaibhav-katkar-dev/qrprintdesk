@@ -1,6 +1,12 @@
 ﻿import { MongoClient, Db } from 'mongodb';
 
 export async function ensureIndexes(db: Db): Promise<void> {
+  // Clean up legacy null values on sparse unique fields so they never trigger E11000
+  try {
+    await db.collection('orders').updateMany({ providerOrderId: null }, { $unset: { providerOrderId: '' } });
+    await db.collection('payments').updateMany({ providerOrderId: null }, { $unset: { providerOrderId: '' } });
+  } catch (_) {}
+
   // 1. shops
   await db.collection('shops').createIndex({ slug: 1 }, { unique: true });
 
@@ -46,7 +52,8 @@ export async function ensureIndexes(db: Db): Promise<void> {
 export async function initMongo(uri: string, dbName: string = 'QrPrintDesk'): Promise<{ client: MongoClient; db: Db }> {
   const client = new MongoClient(uri, {
     maxPoolSize: 50,
-    minPoolSize: 5
+    minPoolSize: 5,
+    ignoreUndefined: true
   });
   await client.connect();
   const database = client.db(dbName);

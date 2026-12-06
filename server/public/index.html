@@ -1028,6 +1028,139 @@
       display: inline-block;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Guided 3-Step Slide Wizard ── */
+    .wizard-steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--surface-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 6px;
+      box-shadow: var(--shadow-sm);
+    }
+    .wizard-step-pill {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 6px;
+      border-radius: var(--radius-md);
+      border: none;
+      background: transparent;
+      color: var(--text-tertiary);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .wizard-step-pill:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+    .wizard-step-pill.active {
+      background: var(--brand-blue-soft);
+      color: var(--brand-blue);
+      box-shadow: inset 0 0 0 1px var(--brand-blue-border);
+    }
+    .wizard-step-pill.done {
+      color: var(--success-green);
+      background: var(--success-green-soft);
+    }
+    .wizard-num {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      font-size: 10.5px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .wizard-step-pill.active .wizard-num {
+      background: var(--brand-blue);
+      color: #ffffff;
+    }
+    .wizard-step-pill.done .wizard-num {
+      background: var(--success-green);
+      color: #ffffff;
+    }
+
+    @keyframes stepSlideNext {
+      from { opacity: 0; transform: translateX(18px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes stepSlidePrev {
+      from { opacity: 0; transform: translateX(-18px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    .step-slide-next {
+      animation: stepSlideNext 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .step-slide-prev {
+      animation: stepSlidePrev 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .step-nav-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+    }
+    .step-back-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: #ffffff;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .step-back-btn:active {
+      transform: scale(0.98);
+      background: var(--surface-subtle);
+    }
+
+    .summary-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      font-size: 13px;
+      border-bottom: 1px solid var(--surface-subtle);
+    }
+    .summary-row:last-child {
+      border-bottom: none;
+    }
+    .summary-label {
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+    .summary-val {
+      color: var(--text-primary);
+      font-weight: 700;
+      text-align: right;
+    }
+    .bulk-doc-option-card {
+      background: var(--surface-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
   </style>
 </head>
 <body x-data="customerApp()" x-init="init()">
@@ -1065,255 +1198,468 @@
     </div>
 
     <!-- 
-         VIEW 1: SELECT DOCUMENTS & PREFERENCES
+         VIEW 1: 3-STEP GUIDED PRINT WIZARD
           -->
     <template x-if="view === 'upload'">
       <div style="display:flex;flex-direction:column;gap:14px;">
 
-        <!-- STEP 1: Select Documents -->
-        <section class="block-card">
-          <div class="block-header">
-            <span class="block-title">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-              Choose Files to Print
+        <!-- Step Indicator Bar -->
+        <nav class="wizard-steps" aria-label="Print steps">
+          <button type="button" class="wizard-step-pill" :class="{ 'active': step === 1, 'done': step > 1 }" @click="goToStep(1)">
+            <span class="wizard-num" x-show="step <= 1">1</span>
+            <span class="wizard-num" x-show="step > 1">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
             </span>
-            <span class="block-counter" x-show="fileList.length > 0" x-text="`${fileList.length} file(s) added`"></span>
+            <span>Files</span>
+          </button>
+          <button type="button" class="wizard-step-pill" :class="{ 'active': step === 2, 'done': step > 2 }" :disabled="fileList.length === 0 || idCardPair.active" @click="goToStep(2)">
+            <span class="wizard-num" x-show="step <= 2">2</span>
+            <span class="wizard-num" x-show="step > 2">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+            </span>
+            <span>Options</span>
+          </button>
+          <button type="button" class="wizard-step-pill" :class="{ 'active': step === 3 }" :disabled="fileList.length === 0 || idCardPair.active" @click="goToStep(3)">
+            <span class="wizard-num">3</span>
+            <span>Confirm</span>
+          </button>
+        </nav>
+
+        <!-- ── SLIDE 1: CHOOSE & CHECK FILES ── -->
+        <template x-if="step === 1">
+          <div :class="slideDir === 'prev' ? 'step-slide-prev' : 'step-slide-next'" style="display:flex;flex-direction:column;gap:14px;">
+            <section class="block-card">
+              <div class="block-header">
+                <span class="block-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  Step 1: Add Documents
+                </span>
+                <span class="block-counter" x-show="fileList.length > 0" x-text="`${fileList.length} ${fileList.length === 1 ? 'file' : 'files'}`"></span>
+              </div>
+
+              <!-- 3 Smart Upload Categories -->
+              <div class="upload-action-row" style="grid-template-columns: repeat(3, 1fr); gap: 8px;">
+                <!-- 1. PDF Documents -->
+                <label class="upload-tile tile-pdf" style="padding: 12px 8px; text-align: center; flex-direction: column; align-items: center;">
+                  <input type="file" multiple accept="application/pdf,.pdf" class="input-overlay" @change="onPDFFilesSelected">
+                  <div class="tile-icon-box" style="margin-bottom: 6px;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                  </div>
+                  <div>
+                    <div class="tile-title" style="font-size: 12.5px;">PDF &amp; Docs</div>
+                    <div class="tile-sub" style="font-size: 10px;">Resumes, Notes</div>
+                  </div>
+                </label>
+
+                <!-- 2. Photos & Gallery -->
+                <label class="upload-tile tile-camera" style="padding: 12px 8px; text-align: center; flex-direction: column; align-items: center;">
+                  <input type="file" multiple accept="image/*" class="input-overlay" @change="onPhotoFilesSelected">
+                  <div class="tile-icon-box" style="margin-bottom: 6px;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  </div>
+                  <div>
+                    <div class="tile-title" style="font-size: 12.5px;">Photos</div>
+                    <div class="tile-sub" style="font-size: 10px;">Gallery, Camera</div>
+                  </div>
+                </label>
+
+                <!-- 3. ID Card 2-in-1 -->
+                <button type="button" class="upload-tile tile-idcard" style="padding: 12px 8px; text-align: center; flex-direction: column; align-items: center; width:100%;" @click="startIDCardFlow()">
+                  <div class="tile-icon-box" style="margin-bottom: 6px;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
+                  </div>
+                  <div>
+                    <div class="tile-title" style="font-size: 12.5px;">ID Card</div>
+                    <div class="tile-sub" style="font-size: 10px;">Aadhaar 2-in-1</div>
+                  </div>
+                </button>
+              </div>
+
+              <!-- Empty helper text -->
+              <div x-show="fileList.length === 0 && !idCardPair.active" style="text-align:center;padding:16px 8px 4px;color:var(--text-tertiary);font-size:12.5px;">
+                Select one or more files above. Print options appear on the next step.
+              </div>
+
+              <!-- ID Card Dual-Slot Builder -->
+              <div class="doc-card type-idcard" x-show="idCardPair.active" style="margin-top:10px;">
+                <div class="doc-card-header" style="justify-content:space-between;">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span class="doc-type-badge badge-idcard">ID Card 2-in-1</span>
+                    <span style="font-size:11px;color:var(--text-secondary);">Front + Back on 1 A4 sheet</span>
+                  </div>
+                  <button type="button" class="doc-remove-btn" @click="cancelIDCardFlow()" title="Cancel ID card">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  </button>
+                </div>
+                <div class="idcard-slots">
+                  <!-- Front slot -->
+                  <div class="idcard-slot" :class="{ filled: idCardPair.frontPreview }">
+                    <input type="file" accept="image/*" @change="onIDSlotSelected($event, 'front')" :style="idCardPair.frontPreview ? 'display:none' : ''">
+                    <template x-if="!idCardPair.frontPreview">
+                      <div style="text-align:center;pointer-events:none;">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="1.5"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                        <div class="idcard-slot-label">Front Side</div>
+                        <div class="idcard-slot-sub">Tap to pick photo</div>
+                      </div>
+                    </template>
+                    <template x-if="idCardPair.frontPreview">
+                      <div style="width:100%;position:relative;">
+                        <img :src="idCardPair.frontPreview" class="idcard-slot-img" alt="Front">
+                        <button type="button" class="idcard-slot-clear" @click.stop="clearIDSlot('front')" aria-label="Clear front">
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                        <button type="button" class="doc-edit-btn" style="position:absolute;bottom:4px;left:4px;font-size:9px;padding:2px 6px;z-index:3;" @click.stop="openCropEditor('idfront')">
+                          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M9 3v18"/></svg> Crop
+                        </button>
+                      </div>
+                    </template>
+                  </div>
+                  <!-- Back slot -->
+                  <div class="idcard-slot" :class="{ filled: idCardPair.backPreview }">
+                    <input type="file" accept="image/*" @change="onIDSlotSelected($event, 'back')" :style="idCardPair.backPreview ? 'display:none' : ''">
+                    <template x-if="!idCardPair.backPreview">
+                      <div style="text-align:center;pointer-events:none;">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="1.5"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                        <div class="idcard-slot-label">Back Side</div>
+                        <div class="idcard-slot-sub">Tap to pick photo</div>
+                      </div>
+                    </template>
+                    <template x-if="idCardPair.backPreview">
+                      <div style="width:100%;position:relative;">
+                        <img :src="idCardPair.backPreview" class="idcard-slot-img" alt="Back">
+                        <button type="button" class="idcard-slot-clear" @click.stop="clearIDSlot('back')" aria-label="Clear back">
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                        <button type="button" class="doc-edit-btn" style="position:absolute;bottom:4px;left:4px;font-size:9px;padding:2px 6px;z-index:3;" @click.stop="openCropEditor('idback')">
+                          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M9 3v18"/></svg> Crop
+                        </button>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+                <div class="idcard-merge-row" x-show="idCardPair.frontPreview && idCardPair.backPreview">
+                  <span style="font-size:11px;color:#92400e;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+                    Both sides ready
+                  </span>
+                  <button type="button" class="id-card-btn" @click="commitIDCardMerge()">Merge to 1 A4</button>
+                </div>
+                <div class="idcard-merge-row" x-show="idCardPair.frontPreview && !idCardPair.backPreview">
+                  <span style="font-size:11px;color:#b45309;">Front added - now pick the Back side</span>
+                </div>
+              </div>
+
+              <!-- Clean File List (Identity, Preview, Crop & Remove only — NO setting clutter) -->
+              <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;" x-show="fileList.length > 0">
+                <template x-for="(f, idx) in fileList" :key="'s1_' + f.id">
+                  <div class="doc-card" :class="f.docType === 'pdf' ? 'type-pdf' : f.docType === 'idcard' ? 'type-idcard' : 'type-photo'">
+                    <div class="doc-card-header">
+                      <template x-if="f.previewUrl">
+                        <img :src="f.previewUrl" class="doc-thumb" alt="preview" @click="openViewer(f)" title="Tap to view">
+                      </template>
+                      <template x-if="!f.previewUrl">
+                        <div class="doc-thumb-placeholder">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                        </div>
+                      </template>
+
+                      <div style="flex:1;min-width:0;">
+                        <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+                          <span class="doc-type-badge" :class="f.docType === 'pdf' ? 'badge-pdf' : f.docType === 'idcard' ? 'badge-idcard' : 'badge-photo'" x-text="f.docType === 'pdf' ? 'PDF' : f.docType === 'idcard' ? 'ID Card' : 'Photo'"></span>
+                          <span class="doc-status-badge uploading" x-show="f.status === 'uploading'">
+                            <span class="spinner-ring" style="width:9px;height:9px;border-width:1.5px;border-top-color:#2563eb;"></span>
+                            <span x-text="f.progress + '%'"></span>
+                          </span>
+                          <span class="doc-status-badge done" x-show="f.status === 'done'">
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg> Ready
+                          </span>
+                          <button type="button" class="doc-status-badge error" x-show="f.status === 'error'" @click="retryUpload(f.id)">
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg> Retry
+                          </button>
+                        </div>
+                        <div style="font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" x-text="f.name"></div>
+                        <div style="font-size:11px;color:var(--text-tertiary);" x-text="`${formatBytes(f.size)} · ${f.pageCount} ${f.pageCount === 1 ? 'page' : 'pages'}`"></div>
+                      </div>
+
+                      <div style="display:flex;flex-direction:row;gap:5px;align-items:center;">
+                        <button type="button" class="doc-edit-btn" x-show="f.previewUrl" @click="openViewer(f)" title="View">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                          View
+                        </button>
+                        <button type="button" class="doc-edit-btn" x-show="f.docType === 'photo' && f.previewUrl" @click="openCropEditor(f.id)" title="Crop or rotate">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M9 3v18"/></svg>
+                          Edit
+                        </button>
+                        <button type="button" class="doc-edit-btn" x-show="f.docType === 'idcard'" @click="editMergedIDCard(f)" title="Re-adjust sides">
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                          Adjust
+                        </button>
+                        <button type="button" class="doc-remove-btn" @click="removeFile(idx)" title="Remove">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Upload Progress Bar -->
+                    <div class="doc-upload-progress-wrap" x-show="f.status === 'uploading'" style="margin:0 12px 10px;">
+                      <div class="doc-upload-progress-bar" :style="'width: ' + f.progress + '%'"></div>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </section>
           </div>
+        </template>
 
-          <!-- 3 Smart Upload Categories — Color-coded tiles -->
-          <div class="upload-action-row" style="grid-template-columns: repeat(3, 1fr); gap: 8px;">
-            <!-- 1. PDF Documents — RED -->
-            <label class="upload-tile tile-pdf" style="padding: 12px 8px; text-align: center; flex-direction: column; align-items: center;">
-              <input type="file" multiple accept="application/pdf,.pdf" class="input-overlay" @change="onPDFFilesSelected">
-              <div class="tile-icon-box" style="margin-bottom: 6px;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <!-- ── SLIDE 2: PRINT OPTIONS (CLEAN & SMART) ── -->
+        <template x-if="step === 2">
+          <div :class="slideDir === 'prev' ? 'step-slide-prev' : 'step-slide-next'" style="display:flex;flex-direction:column;gap:14px;">
+            <section class="block-card">
+              <div class="block-header">
+                <span class="block-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  Step 2: Print Options
+                </span>
+                <span class="block-counter" x-text="fileList.length === 1 ? fileList[0].name : `${fileList.length} files`"></span>
               </div>
-              <div>
-                <div class="tile-title" style="font-size: 12.5px;">PDF &amp; Docs</div>
-                <div class="tile-sub" style="font-size: 10px;">Resumes, Notes</div>
-              </div>
-            </label>
 
-            <!-- 2. Photos & Gallery — BLUE -->
-            <label class="upload-tile tile-camera" style="padding: 12px 8px; text-align: center; flex-direction: column; align-items: center;">
-              <input type="file" multiple accept="image/*" class="input-overlay" @change="onPhotoFilesSelected">
-              <div class="tile-icon-box" style="margin-bottom: 6px;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <!-- Bulk Mode Toggle (ONLY when multiple files are selected) -->
+              <div x-show="fileList.length > 1" style="margin-bottom:14px;">
+                <div class="segmented-tabs">
+                  <button type="button" class="segmented-tab" :class="{ 'active': !bulkCustomizeMode }" @click="setBulkCustomizeMode(false)">
+                    <span>Same for All (<span x-text="fileList.length"></span>)</span>
+                  </button>
+                  <button type="button" class="segmented-tab" :class="{ 'active': bulkCustomizeMode }" @click="setBulkCustomizeMode(true)">
+                    <span>Customize Each File</span>
+                  </button>
+                </div>
               </div>
-              <div>
-                <div class="tile-title" style="font-size: 12.5px;">Photos</div>
-                <div class="tile-sub" style="font-size: 10px;">Gallery, Camera</div>
-              </div>
-            </label>
 
-            <!-- 3. ID Card 2-in-1 — AMBER -->
-            <button type="button" class="upload-tile tile-idcard" style="padding: 12px 8px; text-align: center; flex-direction: column; align-items: center; width:100%;" @click="startIDCardFlow()">
-              <div class="tile-icon-box" style="margin-bottom: 6px;">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
+              <!-- MODE A: Uniform Options (Single File OR Same for All Bulk) -->
+              <div x-show="fileList.length === 1 || !bulkCustomizeMode" style="display:flex;flex-direction:column;gap:14px;">
+
+                <!-- Color Mode -->
+                <div class="field-row" x-show="shopInfo.printOptions?.allowBW || shopInfo.printOptions?.allowColor">
+                  <div class="field-label">Color Mode</div>
+                  <div class="segmented-tabs">
+                    <button type="button" class="segmented-tab" :class="{ 'active': colorMode === 'monochrome' }" @click="setGlobalColor('monochrome')">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20z" fill="currentColor"/></svg>
+                      <span>Black &amp; White</span>
+                      <span class="rate-pill" x-text="`Rs.${shopInfo.pricing?.bwRate || 2}`"></span>
+                    </button>
+                    <button type="button" class="segmented-tab" :class="{ 'active': colorMode === 'color' }" @click="setGlobalColor('color')">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0 0 20z"/></svg>
+                      <span>Full Color</span>
+                      <span class="rate-pill" x-text="`Rs.${shopInfo.pricing?.colorRate || 10}`"></span>
+                    </button>
+                  </div>
+
+                  <!-- Helpful B&W Suggestion -->
+                  <div x-show="colorMode === 'color' && detectedGrayscaleDoc" style="background:#fefce8;border:1px solid #fde047;border-radius:8px;padding:8px 12px;margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <span style="font-size:11.5px;color:#854d0e;display:inline-flex;align-items:center;gap:5px;">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ca8a04" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                      Looks Black &amp; White. Switch to save cost?
+                    </span>
+                    <button type="button" @click="setGlobalColor('monochrome')" style="background:#ca8a04;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">
+                      Use B&amp;W
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Copies Stepper -->
+                <div class="field-row">
+                  <div class="stepper-bar">
+                    <span class="stepper-label" x-text="fileList.length > 1 ? 'Copies (per file)' : 'How Many Copies?'"></span>
+                    <div class="stepper-controls">
+                      <button type="button" class="stepper-action" @click="decrementGlobalCopies()" title="Decrease">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                      </button>
+                      <span class="stepper-number" x-text="copies"></span>
+                      <button type="button" class="stepper-action" @click="incrementGlobalCopies()" title="Increase">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Single Multi-Page PDF: Page Range Picker -->
+                <template x-if="fileList.length === 1 && fileList[0].docType === 'pdf' && fileList[0].pageCount > 1">
+                  <div class="field-row">
+                    <div class="field-label">Pages to Print (Total: <span x-text="fileList[0].pageCount"></span>)</div>
+                    <div class="segmented-tabs">
+                      <button type="button" class="segmented-tab" :class="{ 'active': !fileList[0].showCustomRange && !fileList[0].pageRange }" @click="fileList[0].pageRange = ''; recalculateDocPages(fileList[0]); fileList[0].showCustomRange = false;">
+                        <span>All Pages (<span x-text="fileList[0].pageCount"></span>)</span>
+                      </button>
+                      <button type="button" class="segmented-tab" :class="{ 'active': fileList[0].showCustomRange || !!fileList[0].pageRange }" @click="fileList[0].showCustomRange = true;">
+                        <span x-text="fileList[0].pageRange ? `Pages: ${fileList[0].pageRange}` : 'Custom Range'"></span>
+                      </button>
+                    </div>
+                    <div x-show="fileList[0].showCustomRange || !!fileList[0].pageRange" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
+                      <input type="text" x-model="fileList[0].pageRange" @input="recalculateDocPages(fileList[0])" placeholder="e.g. 1-3, 5, 8" class="modern-input" style="font-size:13px;padding:8px 10px;" />
+                      <div style="font-size:11px;color:var(--text-tertiary);">
+                        Printing <strong style="color:var(--text-primary);" x-text="fileList[0].activePages || fileList[0].pageCount"></strong> page(s)
+                      </div>
+                    </div>
+                  </div>
+                </template>
               </div>
-              <div>
-                <div class="tile-title" style="font-size: 12.5px;">ID Card</div>
-                <div class="tile-sub" style="font-size: 10px;">Aadhaar 2-in-1</div>
+
+              <!-- MODE B: Customize Each File (Bulk Mode) -->
+              <div x-show="fileList.length > 1 && bulkCustomizeMode" style="display:flex;flex-direction:column;gap:10px;">
+                <template x-for="(f, idx) in fileList" :key="'s2_' + f.id">
+                  <div class="bulk-doc-option-card">
+                    <div style="display:flex;align-items:center;gap:8px;justify-content:space-between;">
+                      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                        <span class="doc-type-badge" :class="f.docType === 'pdf' ? 'badge-pdf' : f.docType === 'idcard' ? 'badge-idcard' : 'badge-photo'" x-text="f.docType === 'pdf' ? 'PDF' : f.docType === 'idcard' ? 'ID' : 'Photo'"></span>
+                        <span style="font-size:12.5px;font-weight:700;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" x-text="f.name"></span>
+                      </div>
+                      <span style="font-size:11px;color:var(--text-tertiary);white-space:nowrap;" x-text="`${f.activePages || f.pageCount} pg`"></span>
+                    </div>
+
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                      <!-- Color Choice -->
+                      <div class="segmented-tabs" style="flex:1;min-width:150px;">
+                        <button type="button" class="segmented-tab" style="padding:6px 8px;font-size:11.5px;" :class="{ 'active': (f.colorMode || colorMode) !== 'color' }" @click="setDocColor(f, 'monochrome')">
+                          <span>B&amp;W</span>
+                        </button>
+                        <button type="button" class="segmented-tab" style="padding:6px 8px;font-size:11.5px;" :class="{ 'active': (f.colorMode || colorMode) === 'color' }" @click="setDocColor(f, 'color')">
+                          <span>Color</span>
+                        </button>
+                      </div>
+
+                      <!-- Copies Stepper -->
+                      <div class="mini-stepper">
+                        <button type="button" class="mini-step-btn" @click="decrementDocCopies(f)" title="Decrease">-</button>
+                        <span class="mini-step-val" x-text="`${f.copies || 1} ${(f.copies || 1) === 1 ? 'copy' : 'copies'}`"></span>
+                        <button type="button" class="mini-step-btn" @click="incrementDocCopies(f)" title="Increase">+</button>
+                      </div>
+                    </div>
+
+                    <!-- Per-File Page Range (ONLY if PDF > 1 page) -->
+                    <template x-if="f.docType === 'pdf' && f.pageCount > 1">
+                      <div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px dashed var(--border-subtle);">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                          <span style="font-size:11px;font-weight:600;color:var(--text-secondary);">Pages (<span x-text="f.pageCount"></span> total)</span>
+                          <button type="button" class="doc-pill-btn" :class="{ 'active': f.showCustomRange || !!f.pageRange }" @click="f.showCustomRange = !f.showCustomRange">
+                            <span x-text="f.pageRange ? `Range: ${f.pageRange}` : 'All Pages'"></span>
+                          </button>
+                        </div>
+                        <div x-show="f.showCustomRange || !!f.pageRange" style="display:flex;gap:6px;align-items:center;">
+                          <input type="text" x-model="f.pageRange" @input="recalculateDocPages(f)" placeholder="e.g. 1-3, 5" class="modern-input" style="font-size:12px;padding:5px 8px;flex:1;" />
+                          <button type="button" class="crop-btn cancel" style="padding:5px 8px;font-size:11px;" @click="f.pageRange = ''; recalculateDocPages(f); f.showCustomRange = false;">All</button>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+                </template>
               </div>
-            </button>
+
+              <!-- Multi-Page PDF Only Options (Hidden completely for 1-page Photos/ID Cards!) -->
+              <template x-if="hasMultiPagePdf">
+                <div style="display:flex;flex-direction:column;gap:14px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);">
+                  <!-- Duplex -->
+                  <div class="field-row" x-show="shopInfo.printOptions?.allowSimplex !== false || shopInfo.printOptions?.allowDuplexLong">
+                    <div class="field-label">Print on Both Sides?</div>
+                    <div class="segmented-tabs">
+                      <button type="button" class="segmented-tab" :class="{ 'active': duplexMode === 'simplex' }" @click="duplexMode = 'simplex'">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="16" rx="2"/></svg>
+                        <span>Single Side</span>
+                      </button>
+                      <button type="button" class="segmented-tab" :class="{ 'active': duplexMode === 'duplexlong' }" @click="duplexMode = 'duplexlong'">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="12" height="16" rx="1.5"/><path d="M8 8h4M8 12h4"/><rect x="8" y="4" width="12" height="16" rx="1.5" stroke-dasharray="2 2"/></svg>
+                        <span>Both Sides</span>
+                        <span class="rate-pill" x-text="`-Rs.${shopInfo.pricing?.duplexDiscount || 0.50}`"></span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Page Layout: 1 per sheet vs 2 on 1 -->
+                  <div class="field-row" x-show="shopInfo.printOptions?.allow2on1 !== false">
+                    <div class="field-label">Page Layout (Paper Saver)</div>
+                    <div class="segmented-tabs">
+                      <button type="button" class="segmented-tab" :class="{ 'active': pagesPerSheet === 1 }" @click="pagesPerSheet = 1">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="16" rx="2"/></svg>
+                        <span>1 Per Sheet</span>
+                      </button>
+                      <button type="button" class="segmented-tab" :class="{ 'active': pagesPerSheet === 2 }" @click="pagesPerSheet = 2">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="16" rx="1"/><rect x="13" y="4" width="7" height="16" rx="1"/></svg>
+                        <span>2 on 1 (Eco)</span>
+                        <span class="rate-pill">Save Paper</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </section>
           </div>
+        </template>
 
-          <!-- ID Card Dual-Slot (shows when ID card mode is active) -->
-          <div class="doc-card type-idcard" x-show="idCardPair.active" style="margin-top:4px;">
-            <div class="doc-card-header" style="justify-content:space-between;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span class="doc-type-badge badge-idcard">ID Card · 2-in-1</span>
-                <span style="font-size:11px;color:var(--text-secondary);">Front + Back → 1 A4 sheet</span>
+        <!-- ── SLIDE 3: NAME & FINAL CONFIRMATION ── -->
+        <template x-if="step === 3">
+          <div :class="slideDir === 'prev' ? 'step-slide-prev' : 'step-slide-next'" style="display:flex;flex-direction:column;gap:14px;">
+            <!-- Customer Pickup Name -->
+            <section class="block-card">
+              <div class="block-header">
+                <span class="block-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                  Step 3: Pickup Details
+                </span>
               </div>
-              <button type="button" class="doc-remove-btn" @click="cancelIDCardFlow()" title="Cancel ID card">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              <div class="field-row">
+                <div class="field-label">
+                  <span>Your Name (for counter pickup)</span>
+                  <span x-show="shopInfo.requireCustomerName" style="color:var(--danger-red);">*</span>
+                </div>
+                <input type="text" x-model="customerName" placeholder="Enter your name" class="modern-input" />
+                <div style="font-size:11px;color:var(--text-tertiary);margin-top:5px;" x-text="shopInfo.requireCustomerName ? 'Required by this store to identify your prints.' : 'Optional - helps the counter call your name faster.'"></div>
+              </div>
+            </section>
+
+            <!-- Compact Order Summary -->
+            <section class="block-card">
+              <div class="block-header">
+                <span class="block-title">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                  Order Summary
+                </span>
+                <span class="block-counter" x-text="`${totalSheets} ${totalSheets === 1 ? 'sheet' : 'sheets'}`"></span>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
+                <template x-for="(f, idx) in fileList" :key="'s3_' + f.id">
+                  <div class="summary-row">
+                    <div style="min-width:0;padding-right:10px;">
+                      <div style="font-size:12.5px;font-weight:700;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" x-text="f.name"></div>
+                      <div style="font-size:11px;color:var(--text-tertiary);" x-text="`${(f.colorMode || colorMode) === 'color' ? 'Full Color' : 'B&W'} · ${f.activePages || f.pageCount} pg × ${f.copies || copies || 1} ${(f.copies || copies || 1) === 1 ? 'copy' : 'copies'}`"></div>
+                    </div>
+                    <span class="doc-status-badge done" x-show="f.status === 'done'">Ready</span>
+                    <span class="doc-status-badge uploading" x-show="f.status !== 'done'" x-text="f.progress + '%'"></span>
+                  </div>
+                </template>
+              </div>
+
+              <div style="padding-top:8px;border-top:1px dashed var(--border-subtle);display:flex;flex-direction:column;gap:4px;">
+                <div class="summary-row" x-show="hasMultiPagePdf">
+                  <span class="summary-label">Sides &amp; Layout</span>
+                  <span class="summary-val" x-text="`${duplexMode === 'duplexlong' ? 'Both Sides' : 'Single Side'} · ${pagesPerSheet === 2 ? '2 on 1 Eco' : '1 Per Sheet'}`"></span>
+                </div>
+                <div class="summary-row">
+                  <span class="summary-label">Total Payable</span>
+                  <span class="summary-val" style="font-size:16px;color:var(--success-green);" x-text="`Rs.${totalPriceRupees}`"></span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Sandbox Quick Test Button -->
+            <div x-show="shopInfo.sandbox && fileList.length > 0" style="padding:0 2px;">
+              <button type="button" class="sandbox-trigger-btn" :disabled="loading" @click="startSandboxOneClickPrint">
+                <span class="spinner-ring" x-show="loading" style="border-top-color:#b45309;"></span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" x-show="!loading"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>1-Click Test Print (Instant)</span>
               </button>
             </div>
-            <div class="idcard-slots">
-              <!-- Front slot -->
-              <div class="idcard-slot" :class="{ filled: idCardPair.frontPreview }">
-                <input type="file" accept="image/*" @change="onIDSlotSelected($event, 'front')" :style="idCardPair.frontPreview ? 'display:none' : ''">
-                <template x-if="!idCardPair.frontPreview">
-                  <div style="text-align:center;pointer-events:none;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="1.5"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                    <div class="idcard-slot-label">Front Side</div>
-                    <div class="idcard-slot-sub">Tap to pick photo</div>
-                  </div>
-                </template>
-                <template x-if="idCardPair.frontPreview">
-                  <div style="width:100%;position:relative;">
-                    <img :src="idCardPair.frontPreview" class="idcard-slot-img" alt="Front">
-                    <button type="button" class="idcard-slot-clear" @click.stop="clearIDSlot('front')">✕</button>
-                    <button type="button" class="doc-edit-btn" style="position:absolute;bottom:4px;left:4px;font-size:9px;padding:2px 6px;z-index:3;" @click.stop="openCropEditor('idfront')">
-                      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M9 3v18"/></svg> Crop
-                    </button>
-                  </div>
-                </template>
-              </div>
-              <!-- Back slot -->
-              <div class="idcard-slot" :class="{ filled: idCardPair.backPreview }">
-                <input type="file" accept="image/*" @change="onIDSlotSelected($event, 'back')" :style="idCardPair.backPreview ? 'display:none' : ''">
-                <template x-if="!idCardPair.backPreview">
-                  <div style="text-align:center;pointer-events:none;">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="1.5"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                    <div class="idcard-slot-label">Back Side</div>
-                    <div class="idcard-slot-sub">Tap to pick photo</div>
-                  </div>
-                </template>
-                <template x-if="idCardPair.backPreview">
-                  <div style="width:100%;position:relative;">
-                    <img :src="idCardPair.backPreview" class="idcard-slot-img" alt="Back">
-                    <button type="button" class="idcard-slot-clear" @click.stop="clearIDSlot('back')">✕</button>
-                    <button type="button" class="doc-edit-btn" style="position:absolute;bottom:4px;left:4px;font-size:9px;padding:2px 6px;z-index:3;" @click.stop="openCropEditor('idback')">
-                      <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M9 3v18"/></svg> Crop
-                    </button>
-                  </div>
-                </template>
-              </div>
-            </div>
-            <div class="idcard-merge-row" x-show="idCardPair.frontPreview && idCardPair.backPreview">
-              <span style="font-size:11px;color:#92400e;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
-                Both sides ready
-              </span>
-              <button type="button" class="id-card-btn" @click="commitIDCardMerge()">Merge to 1 A4 →</button>
-            </div>
-            <div class="idcard-merge-row" x-show="idCardPair.frontPreview && !idCardPair.backPreview">
-              <span style="font-size:11px;color:#b45309;">Front added — now pick the Back side</span>
-            </div>
           </div>
-
-          <!-- Color-coded Document Cards with Preview + Edit -->
-          <div style="display:flex;flex-direction:column;gap:8px;" x-show="fileList.length > 0">
-            <template x-for="(f, idx) in fileList" :key="f.id || idx">
-              <div class="doc-card" :class="f.docType === 'pdf' ? 'type-pdf' : f.docType === 'idcard' ? 'type-idcard' : 'type-photo'">
-                <div class="doc-card-header">
-                  <!-- Thumbnail (tap to view full) -->
-                  <template x-if="f.previewUrl">
-                    <img :src="f.previewUrl" class="doc-thumb" alt="preview" @click="openViewer(f)" title="Tap to view full image">
-                  </template>
-                  <template x-if="!f.previewUrl">
-                    <div class="doc-thumb-placeholder">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                    </div>
-                  </template>
-
-                  <!-- Info -->
-                  <div style="flex:1;min-width:0;">
-                    <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
-                      <span class="doc-type-badge" :class="f.docType === 'pdf' ? 'badge-pdf' : f.docType === 'idcard' ? 'badge-idcard' : 'badge-photo'" x-text="f.docType === 'pdf' ? 'PDF' : f.docType === 'idcard' ? 'ID Card 2-in-1' : 'Photo'"></span>
-                      <!-- Status badge -->
-                      <span class="doc-status-badge uploading" x-show="f.status === 'uploading'">
-                        <span class="spinner-ring" style="width:9px;height:9px;border-width:1.5px;border-top-color:#2563eb;"></span>
-                        <span x-text="f.progress + '%'"></span>
-                      </span>
-                      <span class="doc-status-badge done" x-show="f.status === 'done'">
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg> Ready
-                      </span>
-                      <button type="button" class="doc-status-badge error" x-show="f.status === 'error'" @click="retryUpload(f.id)">
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg> Retry
-                      </button>
-                    </div>
-                    <div style="font-size:12px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" x-text="f.name"></div>
-                    <div style="font-size:10.5px;color:var(--text-tertiary);" x-text="`${formatBytes(f.size)} · ${f.pageCount} page(s)`"></div>
-                  </div>
-
-                  <!-- Actions -->
-                  <div style="display:flex;flex-direction:row;gap:6px;align-items:center;">
-                    <!-- View Full Photo/Doc -->
-                    <button type="button" class="doc-edit-btn" x-show="f.previewUrl" @click="openViewer(f)" title="View Document">
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                      View
-                    </button>
-                    <!-- Edit/Crop for single photos -->
-                    <button type="button" class="doc-edit-btn" x-show="f.docType === 'photo' && f.previewUrl" @click="openCropEditor(f.id)" title="Crop or rotate">
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M9 3v18"/></svg>
-                      Edit
-                    </button>
-                    <!-- Adjust for ID cards -->
-                    <button type="button" class="doc-edit-btn" x-show="f.docType === 'idcard'" @click="editMergedIDCard(f)" title="Re-adjust Front or Back side">
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                      Adjust
-                    </button>
-                    <button type="button" class="doc-remove-btn" @click="removeFile(idx)" title="Remove document">
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Upload Progress Bar -->
-                <div class="doc-upload-progress-wrap" x-show="f.status === 'uploading'" style="margin:0 12px 10px;">
-                  <div class="doc-upload-progress-bar" :style="'width: ' + f.progress + '%'"></div>
-                </div>
-
-                <!-- Per-Document Controls Bar (Copies, Pages, Color) -->
-                <div class="doc-card-config">
-                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <!-- For PDF: Page Range Picker -->
-                    <template x-if="f.docType === 'pdf'">
-                      <button type="button" class="doc-pill-btn" :class="{ 'active': f.showCustomRange || f.pageRange }" @click="f.showCustomRange = !f.showCustomRange" title="Select specific pages">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                        <span x-text="f.pageRange ? `Pgs: ${f.pageRange}` : `All (${f.pageCount} pgs)`"></span>
-                        <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-                      </button>
-                    </template>
-
-                    <!-- For ID Card or Photo: Display sheet tag with clean SVG -->
-                    <template x-if="f.docType === 'idcard'">
-                      <span class="doc-meta-tag" style="display:inline-flex;align-items:center;gap:4px;">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><line x1="15" y1="8" x2="17" y2="8"/><line x1="15" y1="12" x2="17" y2="12"/><line x1="7" y1="16" x2="17" y2="16"/></svg>
-                        2-in-1 Sheet
-                      </span>
-                    </template>
-                    <template x-if="f.docType === 'photo'">
-                      <span class="doc-meta-tag" style="display:inline-flex;align-items:center;gap:4px;">
-                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                        1 Sheet
-                      </span>
-                    </template>
-
-                    <!-- Color Mode Toggle Pill -->
-                    <button type="button" class="doc-pill-btn" :class="{ 'active': (f.colorMode || colorMode) === 'color' }" @click="toggleDocColor(f)" title="Toggle color or black & white">
-                      <template x-if="(f.colorMode || colorMode) === 'color'">
-                        <span style="display:inline-flex;align-items:center;gap:4px;color:#2563eb;font-weight:700;">
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="12" r="10"/></svg>
-                          Color
-                        </span>
-                      </template>
-                      <template x-if="(f.colorMode || colorMode) !== 'color'">
-                        <span style="display:inline-flex;align-items:center;gap:4px;color:#475569;font-weight:600;">
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20z" fill="currentColor"/></svg>
-                          B&amp;W
-                        </span>
-                      </template>
-                    </button>
-                  </div>
-
-                  <!-- Copies Mini-Stepper -->
-                  <div class="mini-stepper">
-                    <button type="button" class="mini-step-btn" @click="decrementDocCopies(f)" title="Decrease copies">−</button>
-                    <span class="mini-step-val" x-text="`${f.copies || 1} ${f.copies === 1 ? 'copy' : 'copies'}`"></span>
-                    <button type="button" class="mini-step-btn" @click="incrementDocCopies(f)" title="Increase copies">+</button>
-                  </div>
-                </div>
-
-                <!-- Inline Custom Page Range Input (for PDF) -->
-                <div class="doc-card-range-box" x-show="f.docType === 'pdf' && f.showCustomRange">
-                  <div style="font-size:11px;font-weight:600;color:var(--text-secondary);margin-bottom:4px;">
-                    Select page numbers or ranges (Total: <span x-text="f.pageCount"></span> pages):
-                  </div>
-                  <div style="display:flex;gap:6px;align-items:center;">
-                    <input type="text" x-model="f.pageRange" @input="recalculateDocPages(f)" placeholder="e.g. 1-3, 5, 8" class="modern-input" style="font-size:12px;padding:5px 8px;flex:1;" />
-                    <button type="button" class="crop-btn cancel" style="padding:5px 10px;font-size:11px;" @click="f.pageRange = ''; recalculateDocPages(f); f.showCustomRange = false;">Reset</button>
-                  </div>
-                  <div style="font-size:10.5px;color:var(--text-tertiary);margin-top:4px;">
-                    Active pages to print: <strong style="color:var(--text-primary);" x-text="f.activePages || f.pageCount"></strong>
-                  </div>
-                </div>
-              </div>
-            </template>
-          </div>
-        </section>
+        </template>
 
         <!-- ── FULLSCREEN PHOTO VIEWER MODAL ── -->
         <div class="crop-modal-backdrop" x-show="viewerModal.open" x-cloak @click.self="closeViewer()">
@@ -1351,7 +1697,6 @@
             <div class="crop-stage" id="crop-stage-wrap" x-ref="cropStage">
               <img :src="cropEditor.imageUrl" id="crop-source-img" alt="Edit" style="display:block;"
                    @load="onCropImageLoad()">
-              <!-- Crop rect rendered via canvas approach -->
               <canvas id="crop-canvas" style="position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none;"></canvas>
             </div>
 
@@ -1359,11 +1704,11 @@
             <div class="crop-toolbar">
               <button type="button" class="doc-edit-btn" @click="rotateCrop(-90)">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-                Rotate ↺
+                Rotate Left
               </button>
               <button type="button" class="doc-edit-btn" @click="rotateCrop(90)">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-                Rotate ↻
+                Rotate Right
               </button>
               <label class="enhance-toggle">
                 <input type="checkbox" x-model="cropEditor.enhance" @change="redrawCropCanvas()">
@@ -1373,7 +1718,7 @@
             </div>
 
             <div style="padding:6px 14px;font-size:11px;color:var(--text-tertiary);">
-              Drag corners to crop. Enhancement boosts contrast for sharper text — safe, no quality loss.
+              Drag corners to crop. Enhancement boosts contrast for sharper text.
             </div>
 
             <div class="crop-action-row">
@@ -1386,127 +1731,7 @@
           </div>
         </div>
 
-        <!-- STEP 2: Preferences (Appears once files are selected) -->
-        <section class="block-card" x-show="fileList.length > 0">
-          <div class="block-header">
-            <span class="block-title">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-              Print Settings
-            </span>
-          </div>
-
-          <!-- Color Mode -->
-          <div class="field-row" x-show="shopInfo.printOptions?.allowBW || shopInfo.printOptions?.allowColor">
-            <div class="field-label">Color Mode</div>
-
-            <!-- When user selected different color modes on individual documents -->
-            <div x-show="hasMixedColors" style="display:flex;align-items:center;justify-content:space-between;background:var(--surface-subtle);border:1px solid var(--border-subtle);border-radius:8px;padding:8px 12px;margin-top:2px;">
-              <span style="font-size:11.5px;color:var(--text-secondary);font-weight:600;">Individual color settings active</span>
-              <button type="button" class="crop-btn cancel" style="font-size:10.5px;padding:3px 8px;border-radius:5px;" @click="resetAllColorsToGlobal()">Make All Same</button>
-            </div>
-
-            <!-- When uniform color applies to all documents -->
-            <div class="segmented-tabs" x-show="!hasMixedColors">
-              <button type="button" class="segmented-tab" :class="{ 'active': colorMode === 'monochrome' }" @click="setGlobalColor('monochrome')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 0 20z" fill="currentColor"/></svg>
-                <span>Black &amp; White</span>
-                <span class="rate-pill" x-text="`Rs.${shopInfo.pricing?.bwRate || 2}`"></span>
-              </button>
-              <button type="button" class="segmented-tab" :class="{ 'active': colorMode === 'color' }" @click="setGlobalColor('color')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0 0 20z"/></svg>
-                <span>Full Color</span>
-                <span class="rate-pill" x-text="`Rs.${shopInfo.pricing?.colorRate || 10}`"></span>
-              </button>
-            </div>
-
-            <!-- Foolproof Color Guard Banner -->
-            <div x-show="!hasMixedColors && colorMode === 'color' && detectedGrayscaleDoc" style="background:#fefce8;border:1px solid #fde047;border-radius:8px;padding:8px 12px;margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span style="font-size:11.5px;color:#854d0e;display:inline-flex;align-items:center;gap:5px;">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ca8a04" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                Document appears to be Black &amp; White. Switch to B&amp;W to save cost?
-              </span>
-              <button type="button" @click="setGlobalColor('monochrome')" style="background:#ca8a04;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">
-                Switch to B&amp;W
-              </button>
-            </div>
-          </div>
-
-          <!-- Duplex -->
-          <div class="field-row" x-show="shopInfo.printOptions?.allowSimplex !== false || shopInfo.printOptions?.allowDuplexLong">
-            <div class="field-label">Print on Both Sides?</div>
-            <div class="segmented-tabs">
-              <button type="button" class="segmented-tab" :class="{ 'active': duplexMode === 'simplex' }" @click="duplexMode = 'simplex'">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="16" rx="2"/></svg>
-                <span>Single Side</span>
-              </button>
-              <button type="button" class="segmented-tab" :class="{ 'active': duplexMode === 'duplexlong' }" @click="duplexMode = 'duplexlong'">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="12" height="16" rx="1.5"/><path d="M8 8h4M8 12h4"/><rect x="8" y="4" width="12" height="16" rx="1.5" stroke-dasharray="2 2"/></svg>
-                <span>Both Sides</span>
-                <span class="rate-pill" x-text="`-Rs.${shopInfo.pricing?.duplexDiscount || 0.50}`"></span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Page Layout: 1 per sheet vs 2 on 1 -->
-          <div class="field-row" x-show="shopInfo.printOptions?.allow2on1 !== false">
-            <div class="field-label">Page Layout (Paper Saver)</div>
-            <div class="segmented-tabs">
-              <button type="button" class="segmented-tab" :class="{ 'active': pagesPerSheet === 1 }" @click="pagesPerSheet = 1">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="16" rx="2"/></svg>
-                <span>1 Per Sheet</span>
-              </button>
-              <button type="button" class="segmented-tab" :class="{ 'active': pagesPerSheet === 2 }" @click="pagesPerSheet = 2">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="16" rx="1"/><rect x="13" y="4" width="7" height="16" rx="1"/></svg>
-                <span>2 on 1 (Eco)</span>
-                <span class="rate-pill">Save Paper</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Copies Stepper -->
-          <div class="field-row">
-            <div class="stepper-bar">
-              <span class="stepper-label">How Many Copies?</span>
-
-              <!-- When user customized copies individually on cards -->
-              <div x-show="hasMixedCopies" style="display:flex;align-items:center;gap:8px;">
-                <span style="font-size:11.5px;color:var(--text-tertiary);font-weight:600;">Custom per document</span>
-                <button type="button" class="crop-btn cancel" style="font-size:10.5px;padding:3px 8px;border-radius:5px;" @click="resetAllCopiesToGlobal()">Make All Same</button>
-              </div>
-
-              <!-- When uniform copies apply -->
-              <div class="stepper-controls" x-show="!hasMixedCopies">
-                <button type="button" class="stepper-action" @click="decrementGlobalCopies()" title="Decrease">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                </button>
-                <span class="stepper-number" x-text="copies"></span>
-                <button type="button" class="stepper-action" @click="incrementGlobalCopies()" title="Increase">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Customer Name Input -->
-          <div class="field-row">
-            <div class="field-label">
-              <span>Your Name (for pickup)</span>
-              <span x-show="shopInfo.requireCustomerName" style="color:var(--danger-red);">*</span>
-            </div>
-            <input type="text" x-model="customerName" placeholder="Enter your name" class="modern-input" />
-          </div>
-        </section>
-
-        <!-- Sandbox Quick Test Button -->
-        <div x-show="shopInfo.sandbox && fileList.length > 0" style="padding:0 2px;">
-          <button type="button" class="sandbox-trigger-btn" :disabled="loading" @click="startSandboxOneClickPrint">
-            <span class="spinner-ring" x-show="loading" style="border-top-color:#b45309;"></span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" x-show="!loading"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            <span>1-Click Test Print (Instant)</span>
-          </button>
-        </div>
-
-        <!-- Sticky Floating Bottom Bar -->
+        <!-- ── STICKY FLOATING WIZARD DOCK ── -->
         <div class="checkout-footer-dock" x-show="fileList.length > 0">
           <!-- Real-time Multi-file Upload Progress Bar -->
           <div class="dock-upload-banner" x-show="isUploadingFiles">
@@ -1523,40 +1748,90 @@
           </div>
 
           <div class="footer-content-wrap">
-            <div class="footer-top-row">
-              <div class="total-price-block">
-                <div class="total-figure">Rs.<span x-text="totalPriceRupees"></span></div>
-                <div class="total-subscript" x-text="`${totalSheets} sheet(s)  ${copies} copy`"></div>
+            <!-- Step 1 Footer -->
+            <template x-if="step === 1">
+              <div class="step-nav-row" style="justify-content:space-between;">
+                <div>
+                  <div style="font-size:14px;font-weight:800;color:var(--text-primary);" x-text="`${fileList.length} ${fileList.length === 1 ? 'File' : 'Files'} Added`"></div>
+                  <div style="font-size:11.5px;color:var(--text-tertiary);" x-text="`${totalRawPages} total ${totalRawPages === 1 ? 'page' : 'pages'}`"></div>
+                </div>
+                <button type="button" class="primary-submit-btn" style="padding:12px 18px;font-size:14px;" :disabled="fileList.length === 0 || anyUploadFailed || idCardPair.active" @click="goToStep(2)">
+                  <span>Next: Options</span>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
               </div>
-              <div style="font-size: 11.5px; font-weight: 700; color: #16a34a; background: #dcfce7; padding: 4px 8px; border-radius: 6px;">
-                Instant Print Station
-              </div>
-            </div>
-
-            <!-- Checkout Actions: Single Pay at Counter (Default & 100% Guaranteed) or Dual Buttons if Online Enabled -->
-            <template x-if="!shopInfo.enableOnlinePayment">
-              <button type="button" class="primary-submit-btn" style="width: 100%; justify-content: center; padding: 13px 16px; font-size: 14.5px; font-weight: 700; background: #059669; border-color: #059669; box-shadow: 0 4px 14px rgba(5, 150, 105, 0.25);" :disabled="loading || anyUploadFailed" @click="startPayAtCounter()">
-                <span class="spinner-ring" x-show="loading"></span>
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" x-show="!loading"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
-                <span x-text="loading ? loadingText : (isUploadingFiles ? 'Uploading documents...' : 'Confirm Order & Pay at Counter')"></span>
-                <span style="opacity: 0.9; margin-left: 4px;" x-show="!loading && !isUploadingFiles">(Rs.<span x-text="totalPriceRupees"></span>)</span>
-              </button>
             </template>
 
-            <template x-if="shopInfo.enableOnlinePayment">
-              <div class="footer-actions-grid">
-                <!-- Option A: Pay at Counter -->
-                <button type="button" class="counter-pay-btn" :disabled="loading || anyUploadFailed" @click="startPayAtCounter()">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
-                  <span>Pay at Counter</span>
-                </button>
+            <!-- Step 2 Footer -->
+            <template x-if="step === 2">
+              <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
+                <div class="footer-top-row">
+                  <div class="total-price-block">
+                    <div class="total-figure">Rs.<span x-text="totalPriceRupees"></span></div>
+                    <div class="total-subscript" x-text="`${totalSheets} sheet(s)`"></div>
+                  </div>
+                  <div style="font-size:11.5px;font-weight:700;color:var(--brand-blue);background:var(--brand-blue-soft);padding:4px 8px;border-radius:6px;" x-text="fileList.length > 1 && bulkCustomizeMode ? 'Custom Per File' : 'Standard Rate'"></div>
+                </div>
+                <div class="step-nav-row">
+                  <button type="button" class="step-back-btn" @click="goToStep(1)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                    <span>Back</span>
+                  </button>
+                  <button type="button" class="primary-submit-btn" style="flex:1;justify-content:center;padding:12px 16px;font-size:14px;" @click="goToStep(3)">
+                    <span>Next: Confirm</span>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+                  </button>
+                </div>
+              </div>
+            </template>
 
-                <!-- Option B: Pay Online (UPI / PayU) -->
-                <button type="button" class="primary-submit-btn" style="justify-content:center; padding: 12px 14px;" :disabled="loading || anyUploadFailed" @click="startPayAndPrint()">
-                  <span class="spinner-ring" x-show="loading"></span>
-                  <span x-text="loading ? loadingText : (isUploadingFiles ? 'Uploading...' : 'Pay Online')"></span>
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" x-show="!loading"><polyline points="9 18 15 12 9 6"/></svg>
-                </button>
+            <!-- Step 3 Footer -->
+            <template x-if="step === 3">
+              <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
+                <div class="footer-top-row">
+                  <div class="total-price-block">
+                    <div class="total-figure">Rs.<span x-text="totalPriceRupees"></span></div>
+                    <div class="total-subscript" x-text="`${totalSheets} sheet(s) · ${fileList.length} ${fileList.length === 1 ? 'file' : 'files'}`"></div>
+                  </div>
+                  <div style="font-size: 11.5px; font-weight: 700; color: #16a34a; background: #dcfce7; padding: 4px 8px; border-radius: 6px;">
+                    Instant Print Station
+                  </div>
+                </div>
+
+                <!-- Checkout Actions: Counter Only by Default OR Dual if Online Enabled -->
+                <template x-if="!shopInfo.enableOnlinePayment">
+                  <div class="step-nav-row">
+                    <button type="button" class="step-back-btn" :disabled="loading" @click="goToStep(2)">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                      <span>Back</span>
+                    </button>
+                    <button type="button" class="primary-submit-btn" style="flex:1; justify-content: center; padding: 13px 14px; font-size: 14px; font-weight: 700; background: #059669; border-color: #059669; box-shadow: 0 4px 14px rgba(5, 150, 105, 0.25);" :disabled="loading || anyUploadFailed" @click="startPayAtCounter()">
+                      <span class="spinner-ring" x-show="loading"></span>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" x-show="!loading"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
+                      <span x-text="loading ? loadingText : (isUploadingFiles ? 'Uploading...' : 'Confirm & Pay at Counter')"></span>
+                    </button>
+                  </div>
+                </template>
+
+                <template x-if="shopInfo.enableOnlinePayment">
+                  <div style="display:flex;flex-direction:column;gap:8px;width:100%;">
+                    <div class="footer-actions-grid">
+                      <button type="button" class="counter-pay-btn" :disabled="loading || anyUploadFailed" @click="startPayAtCounter()">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
+                        <span>Pay at Counter</span>
+                      </button>
+                      <button type="button" class="primary-submit-btn" style="justify-content:center; padding: 12px 14px;" :disabled="loading || anyUploadFailed" @click="startPayAndPrint()">
+                        <span class="spinner-ring" x-show="loading"></span>
+                        <span x-text="loading ? loadingText : (isUploadingFiles ? 'Uploading...' : 'Pay Online')"></span>
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" x-show="!loading"><polyline points="9 18 15 12 9 6"/></svg>
+                      </button>
+                    </div>
+                    <button type="button" class="step-back-btn" style="width:100%;padding:8px;" :disabled="loading" @click="goToStep(2)">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+                      <span>Back to Options</span>
+                    </button>
+                  </div>
+                </template>
               </div>
             </template>
           </div>
@@ -1646,6 +1921,10 @@
     function customerApp() {
       return {
         view: 'upload',
+        step: 1,
+        slideDir: 'next',
+        bulkCustomizeMode: false,
+        _docSeq: 0,
         shopSlug: (window.location.pathname.split('/shop/')[1] || 'default').replace(/^\/+|\/+$/g, '').split('?')[0].trim().toLowerCase() || 'default',
         shopInfo: {
           name: 'QrPrintDesk Station',
@@ -1760,29 +2039,96 @@
           this.restoreDraftSession();
         },
 
+        nextDocId() {
+          this._docSeq = (this._docSeq || 0) + 1;
+          return `doc_${Date.now()}_${this._docSeq}_${Math.random().toString(36).substring(2, 6)}`;
+        },
+
+        get hasMultiPagePdf() {
+          return this.fileList.some(f => f.docType === 'pdf' && (f.activePages || f.pageCount || 1) >= 2);
+        },
+
+        get effectiveDuplexMode() {
+          return this.hasMultiPagePdf ? this.duplexMode : 'simplex';
+        },
+
+        get effectivePagesPerSheet() {
+          return this.hasMultiPagePdf ? (this.pagesPerSheet || 1) : 1;
+        },
+
+        goToStep(targetStep) {
+          if (targetStep === this.step) return;
+          if (targetStep > 1 && this.fileList.length === 0) return;
+          if (targetStep > 1 && this.idCardPair.active) {
+            this.errorMessage = 'Please complete or cancel the ID Card slot first.';
+            return;
+          }
+          this.errorMessage = '';
+          this.slideDir = targetStep > this.step ? 'next' : 'prev';
+          if (targetStep === 2) {
+            if (!this.hasMultiPagePdf) {
+              this.duplexMode = 'simplex';
+              this.pagesPerSheet = 1;
+            }
+            if (this.fileList.length > 1 && (this.hasMixedColors || this.hasMixedCopies)) {
+              this.bulkCustomizeMode = true;
+            }
+          }
+          if (targetStep === 3) {
+            this.persistDraftSession();
+          }
+          this.step = targetStep;
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+
+        setBulkCustomizeMode(individual) {
+          this.bulkCustomizeMode = Boolean(individual);
+          if (!this.bulkCustomizeMode && this.fileList.length > 0) {
+            // Sync all files uniformly so "Same for All" reflects exact final output
+            this.fileList.forEach(f => {
+              f.colorMode = this.colorMode;
+              f.copies = this.copies;
+            });
+            this.updatePageCounts();
+            this.persistDraftSession();
+          }
+        },
+
+        setDocColor(f, mode) {
+          f.colorMode = mode;
+          const first = (this.fileList[0]?.colorMode && this.fileList[0].colorMode !== 'default') ? this.fileList[0].colorMode : this.colorMode;
+          const allSame = this.fileList.every(x => ((x.colorMode && x.colorMode !== 'default') ? x.colorMode : this.colorMode) === first);
+          if (allSame) this.colorMode = first;
+          this.persistDraftSession();
+        },
+
         get totalSheets() {
+          const effLayout = this.effectivePagesPerSheet;
+          const effDuplex = this.effectiveDuplexMode;
           if (!this.fileList.length) {
-            const effectivePages = this.pagesPerSheet === 2 ? Math.max(1, Math.ceil(this.activePrintPages / 2)) : this.activePrintPages;
+            const effectivePages = effLayout === 2 ? Math.max(1, Math.ceil(this.activePrintPages / 2)) : this.activePrintPages;
             const raw = effectivePages * this.copies;
-            return this.duplexMode === 'duplexlong' ? Math.ceil(raw / 2) : raw;
+            return effDuplex === 'duplexlong' ? Math.ceil(raw / 2) : raw;
           }
           let total = 0;
           for (const f of this.fileList) {
             const pages = f.activePages || f.pageCount || 1;
-            const effPages = this.pagesPerSheet === 2 ? Math.max(1, Math.ceil(pages / 2)) : pages;
+            const effPages = effLayout === 2 ? Math.max(1, Math.ceil(pages / 2)) : pages;
             const docCopies = f.copies || this.copies || 1;
             const raw = effPages * docCopies;
-            total += this.duplexMode === 'duplexlong' ? Math.ceil(raw / 2) : raw;
+            total += effDuplex === 'duplexlong' ? Math.ceil(raw / 2) : raw;
           }
           return Math.max(1, total);
         },
 
         get totalPriceRupees() {
+          const effLayout = this.effectivePagesPerSheet;
+          const effDuplex = this.effectiveDuplexMode;
           if (!this.fileList.length) {
             const rate = this.colorMode === 'color' ? (this.shopInfo.pricing?.colorRate || 10) : (this.shopInfo.pricing?.bwRate || 2);
-            const rawPages = this.pagesPerSheet === 2 ? Math.max(1, Math.ceil(this.activePrintPages / 2)) : this.activePrintPages;
+            const rawPages = effLayout === 2 ? Math.max(1, Math.ceil(this.activePrintPages / 2)) : this.activePrintPages;
             let discount = 0;
-            if (this.duplexMode === 'duplexlong') {
+            if (effDuplex === 'duplexlong') {
               const discPages = Math.floor(rawPages / 2);
               discount = discPages * (this.shopInfo.pricing?.duplexDiscount || 0.5);
             }
@@ -1794,9 +2140,9 @@
             const fileColor = (f.colorMode && f.colorMode !== 'default') ? f.colorMode : this.colorMode;
             const rate = fileColor === 'color' ? (this.shopInfo.pricing?.colorRate || 10) : (this.shopInfo.pricing?.bwRate || 2);
             const pages = f.activePages || f.pageCount || 1;
-            const effPages = this.pagesPerSheet === 2 ? Math.max(1, Math.ceil(pages / 2)) : pages;
+            const effPages = effLayout === 2 ? Math.max(1, Math.ceil(pages / 2)) : pages;
             let discount = 0;
-            if (this.duplexMode === 'duplexlong') {
+            if (effDuplex === 'duplexlong') {
               const discPages = Math.floor(effPages / 2);
               discount = discPages * (this.shopInfo.pricing?.duplexDiscount || 0.5);
             }
@@ -1918,7 +2264,7 @@
         createDocEntry(params) {
           const docType = params.docType || 'pdf';
           return {
-            id: params.id || ('doc_' + Math.random().toString(36).substring(2, 9)),
+            id: params.id || this.nextDocId(),
             file: params.file || null,
             name: params.name || (params.file ? params.file.name : 'document'),
             size: params.size || (params.file ? params.file.size : 1024),
@@ -2049,7 +2395,7 @@
             if (this.fileList.some(x => x.name === file.name && x.size === file.size)) {
               this.errorMessage = `"${file.name}" already added (duplicate skipped).`; continue;
             }
-            const id = 'doc_' + Math.random().toString(36).substring(2, 9);
+            const id = this.nextDocId();
             // 100% accurate client-side page detection (zero server CPU/bandwidth)
             let pageCount = 1;
             try {
@@ -2076,7 +2422,7 @@
               this.errorMessage = `"${file.name}" already added (duplicate skipped).`; continue;
             }
             const previewUrl = URL.createObjectURL(file);
-            const id = 'doc_' + Math.random().toString(36).substring(2, 9);
+            const id = this.nextDocId();
             this.fileList.push(this.createDocEntry({
               id, file, name: file.name, size: file.size, pageCount: 1,
               docType: 'photo', previewUrl, _originalFile: file
@@ -2168,7 +2514,7 @@
             ctx.strokeRect(leftX, 1240, cardW, cardH);
             const mergedBlob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.90));
             const mergedFile = new File([mergedBlob], 'Aadhaar_ID_Card_2in1.jpg', { type: 'image/jpeg' });
-            const id = 'doc_' + Math.random().toString(36).substring(2, 9);
+            const id = this.nextDocId();
             const previewUrl = URL.createObjectURL(mergedBlob);
 
             // If we were re-editing an existing merged card, remove the old one
@@ -2493,26 +2839,14 @@
               continue;
             }
 
-            const id = 'doc_' + Math.random().toString(36).substring(2, 9);
+            const id = this.nextDocId();
             const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
             const previewUrl = (!isPdf && file.type.startsWith('image/')) ? URL.createObjectURL(file) : null;
             const docType = isPdf ? 'pdf' : 'photo';
 
-            this.fileList.push({
-              id,
-              file,
-              name: file.name,
-              size: file.size,
-              pageCount: 1,
-              status: 'pending',
-              progress: 0,
-              loadedBytes: 0,
-              uploadedMeta: null,
-              errorMessage: '',
-              xhr: null,
-              docType,
-              previewUrl
-            });
+            this.fileList.push(this.createDocEntry({
+              id, file, name: file.name, size: file.size, pageCount: 1, docType, previewUrl
+            }));
             // Launch background upload
             setTimeout(() => this.uploadSingleFile(id), 10);
           }
@@ -2568,22 +2902,17 @@
               const mergedBlob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.88));
               const mergedFile = new File([mergedBlob], 'ID_Card_Front_Back_Merged.jpg', { type: 'image/jpeg' });
 
-              const id = 'doc_' + Math.random().toString(36).substring(2, 9);
-              this.fileList.push({
+              const id = this.nextDocId();
+              this.fileList.push(this.createDocEntry({
                 id,
                 file: mergedFile,
                 name: mergedFile.name,
                 size: mergedFile.size,
                 pageCount: 1,
-                status: 'pending',
-                progress: 0,
-                loadedBytes: 0,
-                uploadedMeta: null,
-                errorMessage: '',
-                xhr: null,
                 docType: 'idcard',
-                previewUrl: URL.createObjectURL(mergedBlob)
-              });
+                previewUrl: URL.createObjectURL(mergedBlob),
+                colorMode: 'monochrome'
+              }));
               this.loading = false;
               setTimeout(() => this.uploadSingleFile(id), 10);
               this.recomputeOverallProgress();
@@ -2598,23 +2927,17 @@
 
           // Fallback if 1 or more than 2 files selected: add normally
           for (const file of files) {
-            const id = 'doc_' + Math.random().toString(36).substring(2, 9);
+            const id = this.nextDocId();
             const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
-            this.fileList.push({
+            this.fileList.push(this.createDocEntry({
               id,
               file,
               name: file.name,
               size: file.size,
               pageCount: 1,
-              status: 'pending',
-              progress: 0,
-              loadedBytes: 0,
-              uploadedMeta: null,
-              errorMessage: '',
-              xhr: null,
               docType: isPdf ? 'pdf' : 'photo',
               previewUrl: (!isPdf && file.type.startsWith('image/')) ? URL.createObjectURL(file) : null
-            });
+            }));
             setTimeout(() => this.uploadSingleFile(id), 10);
           }
           this.recomputeOverallProgress();
@@ -2925,6 +3248,11 @@
                 name: f.name,
                 size: f.size,
                 pageCount: f.pageCount,
+                activePages: f.activePages || f.pageCount || 1,
+                pageRange: f.pageRange || '',
+                copies: f.copies || 1,
+                colorMode: f.colorMode || this.colorMode,
+                docType: f.docType || ((f.name || '').toLowerCase().endsWith('.pdf') ? 'pdf' : 'photo'),
                 uploadedMeta: f.uploadedMeta
               }));
 
@@ -2954,25 +3282,34 @@
               return;
             }
             if (Array.isArray(draft.files) && draft.files.length > 0) {
-              this.fileList = draft.files.map(f => ({
-                id: f.id,
-                file: { name: f.name, size: f.size, type: f.uploadedMeta?.mimeType || 'application/octet-stream' },
-                name: f.name,
-                size: f.size,
-                pageCount: f.pageCount || 1,
-                status: 'done',
-                progress: 100,
-                loadedBytes: f.size,
-                uploadedMeta: f.uploadedMeta,
-                errorMessage: '',
-                xhr: null
-              }));
+              const seenIds = new Set();
+              this.fileList = draft.files.map(f => {
+                const uniqueId = (f.id && !seenIds.has(f.id)) ? f.id : this.nextDocId();
+                seenIds.add(uniqueId);
+                const inferredType = f.docType || ((f.name || '').toLowerCase().endsWith('.pdf') ? 'pdf' : 'photo');
+                return this.createDocEntry({
+                  id: uniqueId,
+                  file: { name: f.name, size: f.size, type: f.uploadedMeta?.mimeType || 'application/octet-stream' },
+                  name: f.name,
+                  size: f.size,
+                  pageCount: f.pageCount || 1,
+                  activePages: f.activePages || f.pageCount || 1,
+                  pageRange: f.pageRange || '',
+                  copies: f.copies || draft.copies || 1,
+                  colorMode: f.colorMode || draft.colorMode || 'monochrome',
+                  docType: inferredType,
+                  status: 'done',
+                  progress: 100,
+                  uploadedMeta: f.uploadedMeta
+                });
+              });
               if (draft.customerName) this.customerName = draft.customerName;
               if (draft.colorMode) this.colorMode = draft.colorMode;
               if (draft.duplexMode) this.duplexMode = draft.duplexMode;
               if (draft.pagesPerSheet) this.pagesPerSheet = draft.pagesPerSheet;
               if (draft.copies) this.copies = draft.copies;
               if (draft.stampPaperMode !== undefined) this.stampPaperMode = draft.stampPaperMode;
+              this.step = 1;
               this.restoredSession = true;
               this.recomputeOverallProgress();
               this.updatePageCounts();
@@ -2980,11 +3317,15 @@
           } catch (_) {}
         },
 
-        clearDraftSession() {
+        clearDraftStorage() {
           try {
             localStorage.removeItem(`qrd_draft_${this.shopSlug}`);
           } catch (_) {}
           this.restoredSession = false;
+        },
+
+        clearDraftSession() {
+          this.clearDraftStorage();
           this.resetToUpload();
         },
 
@@ -3052,20 +3393,16 @@
             const mergedFile = new File([mergedBlob], 'Aadhaar_Front_Back_Merged.jpg', { type: 'image/jpeg' });
 
             this.fileList = [];
-            const id = 'doc_' + Math.random().toString(36).substring(2, 9);
-            this.fileList.push({
+            const id = this.nextDocId();
+            this.fileList.push(this.createDocEntry({
               id,
               file: mergedFile,
               name: mergedFile.name,
               size: mergedFile.size,
               pageCount: 1,
-              status: 'pending',
-              progress: 0,
-              loadedBytes: 0,
-              uploadedMeta: null,
-              errorMessage: '',
-              xhr: null
-            });
+              docType: 'idcard',
+              colorMode: 'monochrome'
+            }));
 
             this.loading = false;
             this.uploadSingleFile(id);
@@ -3108,8 +3445,46 @@
           });
         },
 
+        buildOrderPayload(isCounter) {
+          const uploadedFiles = this.fileList
+            .filter(item => item && item.uploadedMeta && item.uploadedMeta.fileKey)
+            .map(item => ({
+              fileKey: item.uploadedMeta.fileKey,
+              originalFilename: item.uploadedMeta.originalFilename || item.name || 'document',
+              fileSize: item.uploadedMeta.fileSize || item.size || 1024,
+              mimeType: item.uploadedMeta.mimeType || 'application/octet-stream',
+              pageCount: item.activePages || item.uploadedMeta.pageCount || item.pageCount || 1,
+              pageRange: item.pageRange || undefined,
+              copies: item.copies || this.copies || 1,
+              colorMode: (item.colorMode && item.colorMode !== 'default') ? item.colorMode : this.colorMode
+            }));
+
+          return {
+            uploadedFiles,
+            payload: {
+              shopSlug: this.shopSlug,
+              customerName: this.customerName ? this.customerName.trim() : undefined,
+              ...(isCounter ? { payAtCounter: true } : {}),
+              files: uploadedFiles,
+              printOptions: {
+                copies: this.copies,
+                colorMode: this.colorMode,
+                duplexMode: this.effectiveDuplexMode,
+                paperSize: 'A4',
+                orientation: 'portrait',
+                pagesPerSheet: this.effectivePagesPerSheet,
+                stampPaperMode: this.stampPaperMode
+              }
+            }
+          };
+        },
+
         async startPayAtCounter() {
           if (!this.fileList.length) return;
+          if (this.shopInfo.requireCustomerName && (!this.customerName || !this.customerName.trim())) {
+            this.errorMessage = 'Please enter your name for counter pickup.';
+            return;
+          }
           this.loading = true;
           this.loadingText = 'Finishing Upload...';
           this.errorMessage = '';
@@ -3127,18 +3502,7 @@
 
           try {
             this.loadingText = 'Submitting Order...';
-            const uploadedFiles = this.fileList
-              .filter(item => item && item.uploadedMeta && item.uploadedMeta.fileKey)
-              .map(item => ({
-                fileKey: item.uploadedMeta.fileKey,
-                originalFilename: item.uploadedMeta.originalFilename || item.name || 'document',
-                fileSize: item.uploadedMeta.fileSize || item.size || 1024,
-                mimeType: item.uploadedMeta.mimeType || 'application/octet-stream',
-                pageCount: item.activePages || item.uploadedMeta.pageCount || item.pageCount || 1,
-                pageRange: item.pageRange || (this.showRangeInput ? this.customPageRange : undefined),
-                copies: item.copies || this.copies || 1,
-                colorMode: (item.colorMode && item.colorMode !== 'default') ? item.colorMode : this.colorMode
-              }));
+            const { uploadedFiles, payload } = this.buildOrderPayload(true);
 
             if (!uploadedFiles.length) {
               this.loading = false;
@@ -3146,27 +3510,10 @@
               return;
             }
 
-            const orderPayload = {
-              shopSlug: this.shopSlug,
-              customerName: this.customerName ? this.customerName.trim() : undefined,
-              payAtCounter: true,
-              files: uploadedFiles,
-              printOptions: {
-                copies: this.copies,
-                colorMode: this.colorMode,
-                duplexMode: this.duplexMode,
-                paperSize: 'A4',
-                orientation: 'portrait',
-                pagesPerSheet: this.pagesPerSheet || 1,
-                pageRange: this.showRangeInput ? this.customPageRange : undefined,
-                stampPaperMode: this.stampPaperMode
-              }
-            };
-
             const orderRes = await fetch('/api/orders', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(orderPayload)
+              body: JSON.stringify(payload)
             });
 
             if (!orderRes.ok) {
@@ -3179,7 +3526,7 @@
             this.orderCode = '#' + orderData.orderId.slice(-4).toUpperCase();
             this.isPayAtCounterOrder = true;
             this.orderStatus = 'PAY_AT_COUNTER_PENDING';
-            this.clearDraftSession();
+            this.clearDraftStorage();
             this.view = 'tracking';
             this.loading = false;
             this.startPolling();
@@ -3196,7 +3543,6 @@
             return;
           }
 
-          // Check for failed uploads
           const failed = this.fileList.filter(f => f.status === 'error');
           if (failed.length > 0) {
             this.errorMessage = 'One or more documents failed to upload. Please tap "Retry" on the failed item.';
@@ -3206,7 +3552,6 @@
           this.loading = true;
           this.errorMessage = '';
 
-          // Wait for any in-flight uploads to complete
           const pending = this.fileList.filter(f => f.status !== 'done');
           if (pending.length > 0) {
             this.loadingText = 'Finishing Upload...';
@@ -3222,18 +3567,7 @@
 
           try {
             this.loadingText = 'Opening Payment...';
-            const uploadedFiles = this.fileList
-              .filter(item => item && item.uploadedMeta && item.uploadedMeta.fileKey)
-              .map(item => ({
-                fileKey: item.uploadedMeta.fileKey,
-                originalFilename: item.uploadedMeta.originalFilename || item.name || 'document',
-                fileSize: item.uploadedMeta.fileSize || item.size || 1024,
-                mimeType: item.uploadedMeta.mimeType || 'application/octet-stream',
-                pageCount: item.activePages || item.uploadedMeta.pageCount || item.pageCount || 1,
-                pageRange: item.pageRange || (this.showRangeInput ? this.customPageRange : undefined),
-                copies: item.copies || this.copies || 1,
-                colorMode: (item.colorMode && item.colorMode !== 'default') ? item.colorMode : this.colorMode
-              }));
+            const { uploadedFiles, payload } = this.buildOrderPayload(false);
 
             if (!uploadedFiles.length) {
               this.loading = false;
@@ -3241,26 +3575,10 @@
               return;
             }
 
-            const orderPayload = {
-              shopSlug: this.shopSlug,
-              customerName: this.customerName ? this.customerName.trim() : undefined,
-              files: uploadedFiles,
-              printOptions: {
-                copies: this.copies,
-                colorMode: this.colorMode,
-                duplexMode: this.duplexMode,
-                paperSize: 'A4',
-                orientation: 'portrait',
-                pagesPerSheet: this.pagesPerSheet || 1,
-                pageRange: this.showRangeInput ? this.customPageRange : undefined,
-                stampPaperMode: this.stampPaperMode
-              }
-            };
-
             const orderRes = await fetch('/api/orders', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(orderPayload)
+              body: JSON.stringify(payload)
             });
 
             if (!orderRes.ok) {
@@ -3339,44 +3657,30 @@
 
           try {
             this.loadingText = 'Simulating Print...';
-            const uploadedFiles = this.fileList.map(item => ({
-              fileKey: item.uploadedMeta.fileKey,
-              originalFilename: item.uploadedMeta.originalFilename,
-              fileSize: item.uploadedMeta.fileSize,
-              mimeType: item.uploadedMeta.mimeType,
-              pageCount: item.activePages || item.uploadedMeta.pageCount || 1,
-              pageRange: item.pageRange || (this.showRangeInput ? this.customPageRange : undefined),
-              copies: item.copies || this.copies || 1,
-              colorMode: (item.colorMode && item.colorMode !== 'default') ? item.colorMode : this.colorMode
-            }));
+            const { uploadedFiles, payload } = this.buildOrderPayload(false);
+            if (!uploadedFiles.length) {
+              this.loading = false;
+              this.errorMessage = 'Please wait for documents to finish uploading before continuing.';
+              return;
+            }
 
             const orderRes = await fetch('/api/orders', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                shopSlug: this.shopSlug,
-                customerName: this.customerName ? this.customerName.trim() : undefined,
-                files: uploadedFiles,
-                printOptions: {
-                  copies: this.copies,
-                  colorMode: this.colorMode,
-                  duplexMode: this.duplexMode,
-                  paperSize: 'A4',
-                  orientation: 'portrait',
-                  pagesPerSheet: this.pagesPerSheet || 1,
-                  pageRange: this.showRangeInput ? this.customPageRange : undefined,
-                  stampPaperMode: this.stampPaperMode
-                }
-              })
+              body: JSON.stringify(payload)
             });
 
             const orderData = await orderRes.json();
+            if (!orderRes.ok) {
+              throw new Error(orderData.error || 'Failed to create test order');
+            }
             this.orderId = orderData.orderId;
             this.orderCode = '#' + orderData.orderId.slice(-4).toUpperCase();
 
             const simRes = await fetch(`/api/orders/${this.orderId}/simulate-sandbox-payment`, { method: 'POST' });
             const simData = await simRes.json();
             if (simData.isPaid) {
+              this.clearDraftStorage();
               this.view = 'tracking';
               this.loading = false;
               this.startPolling();
@@ -3391,7 +3695,7 @@
           try {
             this.loadingText = 'Confirming Payment & Sending to Printer...';
             await fetch(`/api/orders/${this.orderId}/verify-payment`, { method: 'POST' });
-            this.clearDraftSession();
+            this.clearDraftStorage();
             this.view = 'tracking';
             this.loading = false;
             this.startPolling();
@@ -3431,12 +3735,12 @@
           const shopName = this.shopInfo?.name || 'QrPrintDesk';
           const code = this.orderCode || '#----';
           const date = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
-          const mode = this.colorMode === 'color' ? 'Color' : 'B&W';
-          const duplex = this.duplexMode === 'duplexlong' ? 'Double-Sided' : 'Single-Sided';
+          const mode = this.hasMixedColors ? 'Mixed' : (this.colorMode === 'color' ? 'Color' : 'B&W');
+          const duplex = this.effectiveDuplexMode === 'duplexlong' ? 'Double-Sided' : 'Single-Sided';
           const payMode = this.isPayAtCounterOrder ? 'Pay at Counter (Cash)' : 'Paid Online';
           const amount = `Rs.${this.totalPriceRupees}`;
           const fileRows = this.fileList.map(f =>
-            `<tr><td style="padding:4px 8px;">${f.name}</td><td style="padding:4px 8px;text-align:right;">${f.pageCount} pg</td></tr>`
+            `<tr><td style="padding:4px 8px;">${f.name}</td><td style="padding:4px 8px;text-align:right;">${f.activePages || f.pageCount} pg × ${f.copies || this.copies || 1}</td></tr>`
           ).join('');
 
           const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Receipt ${code}</title>
@@ -3484,7 +3788,7 @@
     <div class="info-row"><span class="info-label">Payment Status</span><span class="info-val" style="color:#059669;">${payMode}</span></div>
     <div class="info-row"><span class="info-label">Print Setting</span><span class="info-val">${mode} &bull; ${duplex}</span></div>
     <div class="info-row"><span class="info-label">Total Copies</span><span class="info-val">${this.copies}</span></div>
-    <div class="info-row"><span class="info-label">Page Layout</span><span class="info-val">${this.pagesPerSheet === 2 ? '2-in-1 Eco' : 'Standard 1/Sheet'}</span></div>
+    <div class="info-row"><span class="info-label">Page Layout</span><span class="info-val">${this.effectivePagesPerSheet === 2 ? '2-in-1 Eco' : 'Standard 1/Sheet'}</span></div>
   </div>
   <div class="table-box">
     <table>
@@ -3520,6 +3824,9 @@
         resetToUpload() {
           if (this.pollTimer) clearInterval(this.pollTimer);
           this.view = 'upload';
+          this.step = 1;
+          this.slideDir = 'next';
+          this.bulkCustomizeMode = false;
           this.fileList.forEach(f => {
             if (f.xhr && f.status === 'uploading') try { f.xhr.abort(); } catch (_) {}
             if (f.previewUrl) try { URL.revokeObjectURL(f.previewUrl); } catch (_) {}

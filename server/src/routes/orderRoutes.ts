@@ -322,8 +322,8 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
       })),
       status: isPayAtCounter ? 'PAY_AT_COUNTER_PENDING' : 'PAYMENT_PENDING',
       payAtCounter: isPayAtCounter,
-      paymentSessionId,
-      providerOrderId,
+      ...(paymentSessionId ? { paymentSessionId } : {}),
+      ...(providerOrderId ? { providerOrderId } : {}),
       retentionUntil,
       auditTrail: [
         {
@@ -418,13 +418,17 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
     };
 
     if (idempotencyKey) {
-      await db.collection<IdempotencyKeyDocument>('idempotencyKeys').insertOne({
-        _id: new ObjectId(),
-        key: idempotencyKey,
-        scope: `order_create_${shopSlug}`,
-        responsePayload: clientSafeResponse,
-        createdAt: now
-      });
+      try {
+        await db.collection<IdempotencyKeyDocument>('idempotencyKeys').insertOne({
+          _id: new ObjectId(),
+          key: idempotencyKey,
+          scope: `order_create_${shopSlug}`,
+          responsePayload: clientSafeResponse,
+          createdAt: now
+        });
+      } catch (dupErr: any) {
+        if (dupErr?.code !== 11000) throw dupErr;
+      }
     }
 
     return reply.code(201).send(clientSafeResponse);
