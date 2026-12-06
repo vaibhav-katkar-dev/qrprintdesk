@@ -309,6 +309,10 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
           fileSize: f.fileSize,
           mimeType: f.mimeType,
           pageCount: f.pageCount,
+          pageRange: (f as any).pageRange,
+          copies: (f as any).copies,
+          colorMode: (f as any).colorMode,
+          pagesPerSheet: (f as any).pagesPerSheet,
           // Vendor can access files via the agent download-url endpoint
           downloadEndpoint: `${serverUrl}/api/agent/jobs/${jobId}/download-url`
         }))

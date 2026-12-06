@@ -112,6 +112,7 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
         pageRange?: string;
         copies?: number;
         colorMode?: 'monochrome' | 'color';
+        pagesPerSheet?: number;
       }>;
       printOptions: {
         copies: number;
@@ -189,7 +190,7 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
     };
 
     const platformFeePercent = shop.easySplit?.commissionPercent ?? 5;
-    const hasPerFileOverrides = files.some(f => f.copies !== undefined || f.colorMode !== undefined);
+    const hasPerFileOverrides = files.some(f => f.copies !== undefined || f.colorMode !== undefined || f.pagesPerSheet !== undefined);
 
     let pricing: ReturnType<typeof calculateOrderPrice>;
     if (hasPerFileOverrides) {
@@ -202,7 +203,8 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
         if (printOptions.duplexMode === 'duplexlong' && duplexDiscount > 0) {
           perPageRate = Math.max(1, perPageRate - duplexDiscount);
         }
-        const effPages = (printOptions.pagesPerSheet === 2)
+        const fileLayout = (file.pagesPerSheet ?? printOptions.pagesPerSheet) === 2 ? 2 : 1;
+        const effPages = fileLayout === 2
           ? Math.max(1, Math.ceil((file.pageCount || 1) / 2))
           : (file.pageCount || 1);
         grossPaise += Math.round(perPageRate * effPages * Math.max(1, fileCopies));

@@ -1,6 +1,7 @@
 ﻿const { app, BrowserWindow, ipcMain, shell, session } = require('electron');
 const { PDFDocument } = require('pdf-lib');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const fs = require('node:fs');
 const https = require('node:https');
 const http = require('node:http');
@@ -56,12 +57,29 @@ function getCachedFilePath(jobId, index) {
   return null;
 }
 
-/** Download to doc-cache and return local path */
+/** Download to doc-cache and return local path (deduplicated against concurrent requests) */
+const _inflightDownloads = new Map();
 async function downloadToCache(url, jobId, index, ext) {
   const dest = path.join(docCacheDir, `${jobId}_${index}${ext}`);
-  if (fs.existsSync(dest)) return dest; // already cached
-  await downloadFile(url, dest);
-  return dest;
+  if (fs.existsSync(dest)) {
+    try {
+      if (fs.statSync(dest).size > 0) return dest;
+      fs.unlinkSync(dest);
+    } catch (_) {}
+  }
+  if (_inflightDownloads.has(dest)) {
+    return _inflightDownloads.get(dest);
+  }
+  const p = (async () => {
+    try {
+      await downloadFile(url, dest);
+      return dest;
+    } finally {
+      _inflightDownloads.delete(dest);
+    }
+  })();
+  _inflightDownloads.set(dest, p);
+  return p;
 }
 
 /** Evict stale/oversized entries from doc-cache (runs once at startup) */
@@ -152,7 +170,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      // Allow fetch to localhost without CORS/CSP restrictions
+      plugins: true,
+      // Allow fetch to localhost & local file:// preview without CORS/CSP restrictions
       webSecurity: false
     }
   });
@@ -184,7 +203,7 @@ app.whenReady().then(() => {
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
-          "default-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:* ws://localhost:* https: wss: data: blob:"
+          "default-src 'self' 'unsafe-inline' 'unsafe-eval' file: http://localhost:* ws://localhost:* https: wss: data: blob:"
         ]
       }
     });
@@ -621,24 +640,59 @@ function enhanceImage(inputPath, outputPath, colorMode) {
   });
 }
 
-// Assemble clean, standardized composite PDF (handles 2-on-1 Eco layout, multiple images, and PDF pages)
-async function createJobPrintablePdf(jobId, localFiles, printOptions) {
-  const is2on1 = Number(printOptions?.pagesPerSheet) === 2;
+// Parse custom page range string like "1-3, 5, 8" into sorted/ordered 0-based page indices
+function parsePageRangeIndices(rangeStr, totalPages) {
+  if (!rangeStr || typeof rangeStr !== 'string' || !rangeStr.trim()) {
+    return Array.from({ length: totalPages }, (_, i) => i);
+  }
+  const indices = [];
+  const seen = new Set();
+  for (const part of rangeStr.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    if (trimmed.includes('-')) {
+      let [start, end] = trimmed.split('-').map(n => parseInt(n.trim(), 10));
+      if (!isNaN(start) && !isNaN(end)) {
+        if (start > end) { const t = start; start = end; end = t; }
+        start = Math.max(1, Math.min(start, totalPages));
+        end = Math.max(1, Math.min(end, totalPages));
+        for (let p = start; p <= end; p++) {
+          if (!seen.has(p - 1)) { seen.add(p - 1); indices.push(p - 1); }
+        }
+      }
+    } else {
+      const p = parseInt(trimmed, 10);
+      if (!isNaN(p) && p >= 1 && p <= totalPages && !seen.has(p - 1)) {
+        seen.add(p - 1);
+        indices.push(p - 1);
+      }
+    }
+  }
+  return indices.length > 0 ? indices : Array.from({ length: totalPages }, (_, i) => i);
+}
+
+// Assemble clean, standardized composite PDF (handles 2-on-1 merge, per-file 2-on-1, copies, ranges, margins, borders)
+async function createJobPrintablePdf(jobId, fileSpecs, printOptions) {
+  const isGlobal2on1 = Number(printOptions?.pagesPerSheet) === 2 || Boolean(printOptions?.mergeSelected);
+  const hasPerFile2on1 = fileSpecs.some(s => Number(s.pagesPerSheet) === 2);
   const isLandscape = printOptions?.orientation === 'landscape';
   const isStampPaper = Boolean(printOptions?.stampPaperMode);
+  const marginPt = (printOptions?.marginPt !== undefined && printOptions?.marginPt !== null) ? Math.max(0, Number(printOptions.marginPt)) : 20;
+  const drawBorder = Boolean(printOptions?.drawBorder);
 
-  // Standard A4 dimensions in PDF points (72 points/inch)
   const A4_W = isLandscape ? 841.89 : 595.28;
   const A4_H = isLandscape ? 595.28 : 841.89;
 
-  // If only 1 PDF file with 1-on-1 layout and NOT Stamp Paper mode, use direct file
-  if (!is2on1 && !isStampPaper && localFiles.length === 1 && path.extname(localFiles[0]).toLowerCase() === '.pdf') {
-    return localFiles[0];
+  const hasPerFileCopies = fileSpecs.length > 1 && fileSpecs.some(s => (s.copies || 1) !== (fileSpecs[0].copies || 1));
+  const hasPerFilePageRange = fileSpecs.some(s => Boolean(s.pageRange && s.pageRange.trim()));
+
+  // Fast direct bypass: 1 single PDF, 1-on-1 layout, no Stamp Paper, no per-file range modification needed
+  if (!isGlobal2on1 && !hasPerFile2on1 && !isStampPaper && !hasPerFilePageRange && fileSpecs.length === 1 && fileSpecs[0].ext === '.pdf' && !printOptions?.outPathOverride) {
+    return { targetPath: fileSpecs[0].path, copiesAlreadyBaked: false, singleFileCopies: fileSpecs[0].copies };
   }
 
   const pdfDoc = await PDFDocument.create();
 
-  // Helper to draw an item (image or embedded PDF page) in a bounding box with aspect ratio preserved
   function drawInBox(page, item, bx, by, bw, bh) {
     const scale = Math.min(bw / item.width, bh / item.height);
     const dw = item.width * scale;
@@ -650,28 +704,42 @@ async function createJobPrintablePdf(jobId, localFiles, printOptions) {
     } else {
       page.drawPage(item.ep, { x: dx, y: dy, width: dw, height: dh });
     }
+    if (drawBorder) {
+      page.drawRectangle({ x: dx, y: dy, width: dw, height: dh, borderWidth: 0.75 });
+    }
   }
 
-  // Collect all drawable items across all files in order
+  // Should we bake copies into the PDF? Yes when merging multiple files or differing per-file copies
+  const bakeCopies = fileSpecs.length > 1 || hasPerFileCopies || hasPerFile2on1;
+
   const items = [];
-  for (const f of localFiles) {
-    const ext = path.extname(f).toLowerCase();
+  for (const spec of fileSpecs) {
+    const ext = spec.ext;
+    const repeatCount = bakeCopies ? Math.max(1, Number(spec.copies) || Number(printOptions?.copies) || 1) : 1;
+    const item2on1 = isGlobal2on1 || Number(spec.pagesPerSheet) === 2;
+
     if (['.jpg', '.jpeg', '.png', '.bmp', '.jfif', '.webp'].includes(ext)) {
-      const bytes = fs.readFileSync(f);
+      const bytes = fs.readFileSync(spec.path);
       let img;
       try {
         img = (ext === '.png') ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
       } catch (embedErr) {
         img = await pdfDoc.embedJpg(bytes);
       }
-      items.push({ type: 'image', img, width: img.width, height: img.height });
+      for (let c = 0; c < repeatCount; c++) {
+        items.push({ type: 'image', img, width: img.width, height: img.height, item2on1 });
+      }
     } else if (ext === '.pdf') {
-      const bytes = fs.readFileSync(f);
+      const bytes = fs.readFileSync(spec.path);
       const srcPdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
-      const pageIndices = srcPdf.getPageIndices();
+      const totalPages = srcPdf.getPageCount();
+      const targetRange = spec.pageRange || (fileSpecs.length === 1 ? printOptions?.pageRange : '');
+      const pageIndices = parsePageRangeIndices(targetRange, totalPages);
       const embeddedPages = await pdfDoc.embedPdf(srcPdf, pageIndices);
-      for (const ep of embeddedPages) {
-        items.push({ type: 'pdfPage', ep, width: ep.width, height: ep.height });
+      for (let c = 0; c < repeatCount; c++) {
+        for (const ep of embeddedPages) {
+          items.push({ type: 'pdfPage', ep, width: ep.width, height: ep.height, item2on1 });
+        }
       }
     }
   }
@@ -680,59 +748,59 @@ async function createJobPrintablePdf(jobId, localFiles, printOptions) {
     throw new Error('No printable images or PDF pages found in job.');
   }
 
-  if (is2on1) {
-    // 2-on-1: Exactly two items per sheet to eliminate paper wastage
-    const margin = 20;
+  const renderPairPage = (a, b) => {
+    const page = pdfDoc.addPage([A4_W, A4_H]);
     if (isLandscape) {
-      // Landscape: 2 columns side by side
-      const slotW = (A4_W - (margin * 3)) / 2;
-      const slotH = A4_H - (margin * 2);
-      for (let i = 0; i < items.length; i += 2) {
-        const page = pdfDoc.addPage([A4_W, A4_H]);
-        drawInBox(page, items[i], margin, margin, slotW, slotH);
-        if (i + 1 < items.length) {
-          drawInBox(page, items[i + 1], margin * 2 + slotW, margin, slotW, slotH);
-        }
-      }
+      const slotW = (A4_W - (marginPt * 3)) / 2;
+      const slotH = A4_H - (marginPt * 2);
+      drawInBox(page, a, marginPt, marginPt, slotW, slotH);
+      if (b) drawInBox(page, b, marginPt * 2 + slotW, marginPt, slotW, slotH);
     } else {
-      // Portrait: 2 rows top and bottom (ideal for Aadhaar/ID front & back or documents)
-      const slotW = A4_W - (margin * 2);
-      const slotH = (A4_H - (margin * 3)) / 2;
-      for (let i = 0; i < items.length; i += 2) {
-        const page = pdfDoc.addPage([A4_W, A4_H]);
-        // Top slot (PDF coordinates measure Y from bottom)
-        const topSlotY = margin * 2 + slotH;
-        drawInBox(page, items[i], margin, topSlotY, slotW, slotH);
-        if (i + 1 < items.length) {
-          drawInBox(page, items[i + 1], margin, margin, slotW, slotH);
-        }
-      }
+      const slotW = A4_W - (marginPt * 2);
+      const slotH = (A4_H - (marginPt * 3)) / 2;
+      const topSlotY = marginPt * 2 + slotH;
+      drawInBox(page, a, marginPt, topSlotY, slotW, slotH);
+      if (b) drawInBox(page, b, marginPt, marginPt, slotW, slotH);
+    }
+  };
+
+  if (isGlobal2on1) {
+    for (let i = 0; i < items.length; i += 2) {
+      renderPairPage(items[i], items[i + 1]);
     }
   } else {
-    // 1-on-1: One item per sheet with clean, safe margins (handles Indian Legal Stamp Paper top clearance)
-    const margin = 20;
-
-    for (let i = 0; i < items.length; i++) {
+    let i = 0;
+    while (i < items.length) {
       const item = items[i];
-      const page = pdfDoc.addPage([A4_W, A4_H]);
-      if (isStampPaper && i === 0) {
-        // Stamp Paper Mode: Leave 3.5 inches (252 points) top margin clear for government seal & revenue stamp
-        const topStampClearance = 252;
-        const boxW = A4_W - (margin * 2);
-        const boxH = A4_H - topStampClearance - margin;
-        drawInBox(page, item, margin, margin, boxW, boxH);
+      if (item.item2on1) {
+        const nextItem = (i + 1 < items.length && items[i + 1].item2on1) ? items[i + 1] : null;
+        renderPairPage(item, nextItem);
+        i += nextItem ? 2 : 1;
       } else {
-        const boxW = A4_W - (margin * 2);
-        const boxH = A4_H - (margin * 2);
-        drawInBox(page, item, margin, margin, boxW, boxH);
+        const page = pdfDoc.addPage([A4_W, A4_H]);
+        if (isStampPaper && i === 0) {
+          const topStampClearance = 252;
+          const boxW = A4_W - (marginPt * 2);
+          const boxH = A4_H - topStampClearance - marginPt;
+          drawInBox(page, item, marginPt, marginPt, boxW, boxH);
+        } else {
+          const boxW = A4_W - (marginPt * 2);
+          const boxH = A4_H - (marginPt * 2);
+          drawInBox(page, item, marginPt, marginPt, boxW, boxH);
+        }
+        i += 1;
       }
     }
   }
 
   const outBytes = await pdfDoc.save();
-  const outPath = path.join(tmpDir, `job_${jobId}_composite.pdf`);
+  const outPath = printOptions?.outPathOverride || path.join(tmpDir, `job_${jobId}_composite.pdf`);
   fs.writeFileSync(outPath, outBytes);
-  return outPath;
+  return {
+    targetPath: outPath,
+    copiesAlreadyBaked: bakeCopies,
+    singleFileCopies: fileSpecs.length === 1 ? fileSpecs[0].copies : undefined
+  };
 }
 
 // Spool PDF to printer via SumatraPDF (single reliable print job, zero buffer crashes)
@@ -749,7 +817,7 @@ function spoolPrint(filePath, printOptions, printerName) {
     const paper = (printOptions && printOptions.paperSize) ? printOptions.paperSize : 'A4';
     const parts = [];
 
-    // 1. Page range if specified by customer
+    // 1. Page range if specified & not already baked
     if (printOptions && printOptions.pageRange && printOptions.pageRange.trim()) {
       parts.push(printOptions.pageRange.trim());
     }
@@ -764,11 +832,15 @@ function spoolPrint(filePath, printOptions, printerName) {
     if (printOptions && printOptions.orientation === 'landscape') parts.push('landscape');
     else if (printOptions && printOptions.orientation === 'portrait') parts.push('portrait');
 
-    // 5. Duplex
+    // 5. Color mode (SumatraPDF monochrome / color)
+    if (printOptions && printOptions.colorMode === 'monochrome') parts.push('monochrome');
+    else if (printOptions && printOptions.colorMode === 'color') parts.push('color');
+
+    // 6. Duplex
     if (printOptions && printOptions.duplexMode === 'duplexlong') parts.push('duplex');
     else if (printOptions && printOptions.duplexMode === 'duplexshort') parts.push('duplexshort');
 
-    // 6. Copies (SumatraPDF syntax: Nx e.g. 2x)
+    // 7. Copies (SumatraPDF syntax: Nx e.g. 2x)
     if (copies > 1) parts.push(`${copies}x`);
 
     const settings = parts.join(',');
@@ -793,75 +865,101 @@ function spoolPrint(filePath, printOptions, printerName) {
   });
 }
 
-// IPC: Print Job (Automated composite generation, zero extra print wastage, single spool)
+// IPC: Print Job (Honors per-document overrides, page ranges, copies, and color modes)
 ipcMain.handle('print-job', async (event, jobData) => {
   const cfg = loadConfig();
   const { jobId, downloadUrls, printOptions } = jobData;
 
   try {
-    const downloadedFiles = [];
+    const fileSpecs = [];
     const tempEnhancedFiles = [];
 
-    // 1. Download all job files into local cache
+    // 1. Download all job files into local cache with per-document enhancement
     for (let i = 0; i < downloadUrls.length; i++) {
-      const { url, filename } = downloadUrls[i];
-      const ext = path.extname(filename || '') || '.pdf';
-      const cachedFile = await downloadToCache(url, jobId, i, ext);
+      const f = downloadUrls[i];
+      const ext = (path.extname(f.filename || '') || '.pdf').toLowerCase();
+      const cachedFile = await downloadToCache(f.url, jobId, i, ext);
+      const fileColorMode = f.colorMode || (printOptions && printOptions.colorMode) || 'monochrome';
 
       const isImage = /\.(jpe?g|png|bmp|jfif|webp|tiff?)$/i.test(ext);
+      let finalPath = cachedFile;
       if (isImage && cfg.autoEnhance) {
         const enhancedTmp = path.join(tmpDir, `enhanced_${jobId}_${i}.jpg`);
-        const colorMode = (printOptions && printOptions.colorMode) || 'monochrome';
-        const ok = await enhanceImage(cachedFile, enhancedTmp, colorMode);
+        const ok = await enhanceImage(cachedFile, enhancedTmp, fileColorMode);
         if (ok && fs.existsSync(enhancedTmp)) {
-          downloadedFiles.push(enhancedTmp);
+          finalPath = enhancedTmp;
           tempEnhancedFiles.push(enhancedTmp);
-          continue;
         }
       }
-      downloadedFiles.push(cachedFile);
+
+      fileSpecs.push({
+        path: finalPath,
+        ext: finalPath !== cachedFile ? '.jpg' : ext,
+        pageRange: f.pageRange || '',
+        copies: f.copies || (printOptions && printOptions.copies) || 1,
+        colorMode: fileColorMode,
+        pagesPerSheet: f.pagesPerSheet || 1
+      });
     }
 
-    // 2. Build clean composite PDF (handles 2-on-1 layout, multi-image merging, A4 margins)
+    // 2. Build clean composite PDF
     let compositePdf = null;
-    let printTarget = downloadedFiles[0];
+    let printTarget = fileSpecs[0].path;
+    let effectiveSpoolOpts = Object.assign({}, printOptions);
 
     try {
-      compositePdf = await createJobPrintablePdf(jobId, downloadedFiles, printOptions);
-      printTarget = compositePdf;
+      const built = await createJobPrintablePdf(jobId, fileSpecs, printOptions);
+      printTarget = built.targetPath;
+      if (printTarget !== fileSpecs[0].path) {
+        compositePdf = printTarget;
+        // Page ranges were already sliced into compositePdf, so don't re-apply pageRange in SumatraPDF
+        delete effectiveSpoolOpts.pageRange;
+      }
+      if (built.copiesAlreadyBaked) {
+        effectiveSpoolOpts.copies = 1;
+      } else if (built.singleFileCopies) {
+        effectiveSpoolOpts.copies = built.singleFileCopies;
+      }
+      if (fileSpecs.length === 1 && fileSpecs[0].colorMode) {
+        effectiveSpoolOpts.colorMode = fileSpecs[0].colorMode;
+      } else if (fileSpecs.some(s => s.colorMode === 'color')) {
+        effectiveSpoolOpts.colorMode = 'color';
+      }
     } catch (composeErr) {
       console.warn('PDF composite fallback, using first file:', composeErr);
-      printTarget = downloadedFiles[0];
+      printTarget = fileSpecs[0].path;
     }
 
-    // 3. Spool to printer via SumatraPDF ONCE (prevents duplicate printing and Canon driver crashes)
+    // 3. Spool to printer via SumatraPDF ONCE
     const printer = cfg.printerName || '';
-    const printed = await spoolPrint(printTarget, printOptions, printer);
+    const printed = await spoolPrint(printTarget, effectiveSpoolOpts, printer);
 
     // 4. Cleanup temporary composite and enhanced copies
-    if (compositePdf && compositePdf !== downloadedFiles[0]) {
+    if (compositePdf && fs.existsSync(compositePdf)) {
       try { fs.unlinkSync(compositePdf); } catch {}
     }
     for (const ef of tempEnhancedFiles) {
       try { fs.unlinkSync(ef); } catch {}
     }
 
-    // 5. Report status to server
+    // 5. Report status to server (only if full job, skip single-file test/partial prints if flagged)
     const outcome = printed ? 'SUCCESS' : 'UNCERTAIN';
-    const reportUrl = `${cfg.serverUrl}/api/agent/jobs/${jobId}/status`;
-    try {
-      const resp = await fetch(reportUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${cfg.agentToken}`
-        },
-        body: JSON.stringify({ outcome, opId: Math.random().toString(36).substring(2) })
-      });
-      const data = await resp.json().catch(() => ({}));
-      console.log(`Reported job #${jobId} outcome ${outcome} -> HTTP ${resp.status}`, data);
-    } catch (reportErr) {
-      console.error('Failed to report job status to server:', reportErr);
+    if (!jobData.skipServerComplete) {
+      const reportUrl = `${cfg.serverUrl}/api/agent/jobs/${jobId}/status`;
+      try {
+        const resp = await fetch(reportUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${cfg.agentToken}`
+          },
+          body: JSON.stringify({ outcome, opId: Math.random().toString(36).substring(2) })
+        });
+        const data = await resp.json().catch(() => ({}));
+        console.log(`Reported job #${jobId} outcome ${outcome} -> HTTP ${resp.status}`, data);
+      } catch (reportErr) {
+        console.error('Failed to report job status to server:', reportErr);
+      }
     }
 
     return { success: printed, outcome };
@@ -871,33 +969,95 @@ ipcMain.handle('print-job', async (event, jobData) => {
   }
 });
 
-// IPC: Preview Job (Uses local document cache â€” 0ms lag on re-opens)
+// IPC: Merge selected job files into an A4 2-on-1 preview PDF inside local docCacheDir
+ipcMain.handle('merge-job-preview', async (event, data) => {
+  try {
+    const cfg = loadConfig();
+    const { jobId, downloadUrls, printOptions } = data || {};
+    if (!downloadUrls || !downloadUrls.length) {
+      return { success: false, error: 'Select at least 2 documents to merge' };
+    }
+    const fileSpecs = [];
+    for (let i = 0; i < downloadUrls.length; i++) {
+      const f = downloadUrls[i];
+      const ext = (path.extname(f.filename || '') || '.pdf').toLowerCase();
+      const cachedFile = await downloadToCache(f.url, jobId, f.origIdx ?? i, ext);
+      const fileColorMode = f.colorMode || (printOptions && printOptions.colorMode) || 'monochrome';
+      const isImage = /\.(jpe?g|png|bmp|jfif|webp|tiff?)$/i.test(ext);
+      let finalPath = cachedFile;
+      if (isImage && cfg.autoEnhance) {
+        const enhancedTmp = path.join(tmpDir, `mprev_${jobId}_${i}.jpg`);
+        const ok = await enhanceImage(cachedFile, enhancedTmp, fileColorMode);
+        if (ok && fs.existsSync(enhancedTmp)) finalPath = enhancedTmp;
+      }
+      fileSpecs.push({
+        path: finalPath,
+        ext: finalPath !== cachedFile ? '.jpg' : ext,
+        pageRange: f.pageRange || '',
+        copies: f.copies || 1,
+        colorMode: fileColorMode,
+        pagesPerSheet: 2
+      });
+    }
+    const outPath = path.join(docCacheDir, `merged_preview_${String(jobId).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`);
+    const mergeOpts = Object.assign({}, printOptions, {
+      mergeSelected: true,
+      pagesPerSheet: 2,
+      outPathOverride: outPath
+    });
+    await createJobPrintablePdf(jobId, fileSpecs, mergeOpts);
+    return { success: true, targetPath: outPath, ext: '.pdf', localFileUrl: pathToFileURL(outPath).href };
+  } catch (err) {
+    console.error('Merge preview error:', err);
+    return { success: false, error: err.message };
+  }
+});
+
+// Helper: Resolve and cache a job file locally, returning localPath + file:// URL
+async function ensureCachedJobFile(data) {
+  const fileUrl = typeof data === 'string' ? data : data?.fileUrl;
+  const filename = typeof data === 'object' ? data?.filename : '';
+  const jobId = typeof data === 'object' ? data?.jobId : null;
+  const index = typeof data === 'object' && data?.index !== undefined ? data.index : 0;
+
+  let ext = (filename && path.extname(filename)) || '';
+  if (!ext && fileUrl) {
+    try {
+      const u = new URL(fileUrl);
+      ext = path.extname(u.pathname);
+    } catch {}
+  }
+  if (!ext) ext = '.pdf';
+
+  let targetPath;
+  if (jobId) {
+    targetPath = await downloadToCache(fileUrl, jobId, index, ext);
+  } else {
+    const crypto = require('node:crypto');
+    const hash = crypto.createHash('md5').update(fileUrl || filename || Date.now().toString()).digest('hex').substring(0, 12);
+    targetPath = await downloadToCache(fileUrl, `pv_${hash}`, 0, ext);
+  }
+  return { targetPath, ext: ext.toLowerCase(), localFileUrl: pathToFileURL(targetPath).href };
+}
+
+// IPC: Fast Pre-Cache / Lightweight Inline Preview URL
+ipcMain.handle('cache-job-file', async (event, data) => {
+  try {
+    const res = await ensureCachedJobFile(data);
+    return { success: true, ...res };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// IPC: Preview Job Externally (Default Browser / OS App)
 ipcMain.handle('preview-job', async (event, data) => {
   try {
-    const fileUrl = typeof data === 'string' ? data : data?.fileUrl;
-    const filename = typeof data === 'object' ? data?.filename : '';
-    const jobId = typeof data === 'object' ? data?.jobId : null;
-    const index = typeof data === 'object' && data?.index !== undefined ? data.index : 0;
-
-    let ext = (filename && path.extname(filename)) || '';
-    if (!ext && fileUrl) {
-      try {
-        const u = new URL(fileUrl);
-        ext = path.extname(u.pathname);
-      } catch {}
+    if (data && data.mode === 'browser' && data.fileUrl && (data.fileUrl.startsWith('http://') || data.fileUrl.startsWith('https://'))) {
+      await shell.openExternal(data.fileUrl);
+      return { success: true };
     }
-    if (!ext) ext = '.pdf';
-
-    // Check persistent cache first; download only if not cached yet
-    let targetPath;
-    if (jobId) {
-      targetPath = await downloadToCache(fileUrl, jobId, index, ext);
-    } else {
-      const crypto = require('node:crypto');
-      const hash = crypto.createHash('md5').update(fileUrl || filename || Date.now().toString()).digest('hex').substring(0, 12);
-      targetPath = await downloadToCache(fileUrl, `pv_${hash}`, 0, ext);
-    }
-
+    const { targetPath } = await ensureCachedJobFile(data);
     const openErr = await shell.openPath(targetPath);
     if (openErr) {
       console.warn('shell.openPath failed, opening with SumatraPDF:', openErr);

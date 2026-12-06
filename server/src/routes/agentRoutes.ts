@@ -120,6 +120,7 @@ export const agentRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
         pageRange: (f as any).pageRange,
         copies: (f as any).copies,
         colorMode: (f as any).colorMode,
+        pagesPerSheet: (f as any).pagesPerSheet,
         downloadUrl: await getPresignedDownloadUrl(f.fileKey, 300)
       }))
     );

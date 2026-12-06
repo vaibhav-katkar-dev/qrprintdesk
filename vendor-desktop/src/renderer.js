@@ -62,14 +62,10 @@ async function _executePrintJob(jobId) {
   // ── Download & spool ───────────────────────────────────────────────────────
   logPrinterActivity(`[QUEUE] Starting job #${shortId} (${_printQueue.length} remaining after this)`, 'blue');
   const meta = await _getJobDownloadMeta(jobId);
-  const downloadUrls = meta.files.map(f => ({
-    url: f.downloadUrl,
-    filename: f.originalFilename,
-    pageRange: f.pageRange,
-    copies: f.copies,
-    colorMode: f.colorMode
-  }));
-  const r = await window.electronAPI.printJob({ jobId, downloadUrls, printOptions: meta.printOptions });
+  const downloadUrls = _applyFileOverrides(jobId, meta.files);
+  const overrides = (window.jobOverrides && window.jobOverrides[jobId]) || {};
+  const effectivePrintOptions = Object.assign({}, meta.printOptions, overrides);
+  const r = await window.electronAPI.printJob({ jobId, downloadUrls, printOptions: effectivePrintOptions });
 
   if (r.success) {
     showToast(`Job #${shortId} printed successfully`, 'success');
@@ -805,9 +801,12 @@ function renderDashboardTable(jobs) {
       <td style="text-align:right;white-space:nowrap;min-width:165px;">
         <button class="btn btn-secondary btn-xs" onclick="openJobModal('${j.jobId}')">View</button>
         ${st === 'completed' 
-          ? `<button class="btn btn-success btn-xs" style="background:#16a34a;color:#ffffff;border:none;margin-left:2px;" onclick="sendWhatsAppReady('${j.jobId}', '${escHtml(o.customerPhone || '')}', '${escHtml(pickupCode)}', '${amt}')">WhatsApp</button>` 
+          ? `<button class="btn btn-secondary btn-xs" style="margin-left:2px;" onclick="printJobRow('${j.jobId}')">Reprint</button>` 
           : `<button class="btn btn-primary btn-xs" onclick="printJobRow('${j.jobId}')">Print</button>
-             <button class="btn btn-success btn-xs" style="background:#10b981;color:#ffffff;border:none;margin-left:2px;" onclick="completeJobRow('${j.jobId}')" title="Mark completed / Ready for pickup">Done</button>`
+             <button class="btn btn-xs" style="background:#059669;color:#ffffff;border:none;margin-left:2px;display:inline-flex;align-items:center;gap:4px;" onclick="completeJobRow('${j.jobId}')" title="Mark completed">
+               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+               Done
+             </button>`
         }
         ${canAct ? `<button class="btn btn-danger btn-xs" onclick="openRejectModal('${j.jobId}')">Reject</button>` : ''}
       </td>
@@ -878,9 +877,34 @@ window.openJobModal = async function(jobId) {
     const canAct = !['completed', 'rejected', 'cancelled'].includes(st);
 
     window.jobOverrides = window.jobOverrides || {};
-    const activeColor  = (window.jobOverrides[jobId]?.colorMode) || o.colorMode || 'monochrome';
-    const activeCopies = (window.jobOverrides[jobId]?.copies) !== undefined ? window.jobOverrides[jobId].copies : (o.copies || 1);
-    const activeStamp  = (window.jobOverrides[jobId]?.stampPaperMode) !== undefined ? window.jobOverrides[jobId].stampPaperMode : Boolean(o.stampPaperMode);
+    window.fileOverrides = window.fileOverrides || {};
+    window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
+    window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
+
+    const activeColor  = window.jobOverrides[jobId].colorMode || o.colorMode || 'monochrome';
+    const activeCopies = window.jobOverrides[jobId].copies !== undefined ? window.jobOverrides[jobId].copies : (o.copies || 1);
+    const activeStamp  = window.jobOverrides[jobId].stampPaperMode !== undefined ? window.jobOverrides[jobId].stampPaperMode : Boolean(o.stampPaperMode);
+    const activeDuplex = window.jobOverrides[jobId].duplexMode || o.duplexMode || 'simplex';
+    const activeLayout = window.jobOverrides[jobId].pagesPerSheet !== undefined ? window.jobOverrides[jobId].pagesPerSheet : (o.pagesPerSheet || 1);
+
+    const files = o.files || [];
+    files.forEach((f, idx) => {
+      if (!window.fileOverrides[jobId][idx]) {
+        window.fileOverrides[jobId][idx] = {
+          colorMode: f.colorMode || activeColor || 'monochrome',
+          copies: f.copies || o.copies || 1,
+          pageRange: f.pageRange || '',
+          pagesPerSheet: f.pagesPerSheet || 1
+        };
+      }
+    });
+    window.vendorMergeOpts = window.vendorMergeOpts || {};
+    window.vendorMergeOpts[jobId] = window.vendorMergeOpts[jobId] || {
+      orientation: 'portrait',
+      marginPt: 20,
+      drawBorder: false
+    };
+    const vmo = window.vendorMergeOpts[jobId];
 
     const content = `
       <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 16px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;">
@@ -913,34 +937,27 @@ window.openJobModal = async function(jobId) {
         </div>
       </div>
 
-      <!-- Quick Counter Override Toolbar to fix customer mistakes without re-upload -->
-      <div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:10px;padding:12px 14px;margin-bottom:14px;">
+      <!-- Job-Level Layout & Sides Controls -->
+      <div style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-          <div style="font-size:12px;font-weight:800;color:#166534;display:flex;align-items:center;gap:5px;">
-            <span style="display:inline-flex;align-items:center;gap:5px;">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              Counter Quick-Adjust (Fix Customer Mistake)
-            </span>
-          </div>
-          <span style="font-size:11px;color:#15803d;font-weight:600;">Overrides apply instantly when you click Print</span>
+          <div style="font-size:11.5px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Job Layout &amp; Finishing</div>
+          <span style="font-size:11px;color:var(--text-dim);">Applies when clicking Print Now</span>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:10px;">
-          <div style="background:#ffffff;padding:8px 10px;border-radius:8px;border:1px solid #bbf7d0;">
-            <div style="font-size:11px;font-weight:700;color:#166534;margin-bottom:4px;">Copies</div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <button type="button" class="btn btn-secondary btn-xs" onclick="adjustJobCopies('${jobId}', -1)">-</button>
-              <span id="override-copies-${jobId}" style="font-weight:800;font-size:14px;min-width:20px;text-align:center;">${activeCopies}</span>
-              <button type="button" class="btn btn-secondary btn-xs" onclick="adjustJobCopies('${jobId}', 1)">+</button>
-            </div>
-          </div>
-          <div style="background:#ffffff;padding:8px 10px;border-radius:8px;border:1px solid #bbf7d0;">
-            <div style="font-size:11px;font-weight:700;color:#166534;margin-bottom:4px;">Color Mode</div>
-            <button type="button" id="override-color-${jobId}" class="btn btn-xs ${activeColor === 'color' ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobColor('${jobId}')" style="width:100%;">
-              ${activeColor === 'color' ? 'Color' : 'Black & White'}
+        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;">
+          <div style="background:#ffffff;padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
+            <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Print Sides</div>
+            <button type="button" id="override-duplex-${jobId}" class="btn btn-xs ${activeDuplex === 'duplexlong' ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobDuplex('${jobId}')" style="width:100%;">
+              ${activeDuplex === 'duplexlong' ? 'Both Sides' : 'Single Side'}
             </button>
           </div>
-          <div style="background:#ffffff;padding:8px 10px;border-radius:8px;border:1px solid #bbf7d0;">
-            <div style="font-size:11px;font-weight:700;color:#166534;margin-bottom:4px;">Stamp Paper</div>
+          <div style="background:#ffffff;padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
+            <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Page Layout</div>
+            <button type="button" id="override-layout-${jobId}" class="btn btn-xs ${activeLayout === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobLayout('${jobId}')" style="width:100%;">
+              ${activeLayout === 2 ? '2 on 1 (Eco)' : '1 Per Sheet'}
+            </button>
+          </div>
+          <div style="background:#ffffff;padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
+            <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Stamp Margin</div>
             <button type="button" id="override-stamp-${jobId}" class="btn btn-xs ${activeStamp ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobStamp('${jobId}')" style="width:100%;">
               ${activeStamp ? 'Stamp (3.5")' : 'Standard'}
             </button>
@@ -948,57 +965,112 @@ window.openJobModal = async function(jobId) {
         </div>
       </div>
 
-      <div style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px;">
-        <div class="job-detail-label" style="margin-bottom:10px;">Original Customer Print Options</div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;">
-          ${printOptTag('Color', o.colorMode === 'color' ? ' Color' : ' B&W')}
-          ${printOptTag('Copies', `${o.copies || 1}`)}
-          ${printOptTag('Sides', sideName(o.duplexMode))}
-          ${printOptTag('Layout', o.pagesPerSheet === 2 ? '2-on-1' : '1 per sheet')}
-          ${printOptTag('Orientation', o.orientation || 'portrait')}
-          ${printOptTag('Paper', o.paperSize || 'A4')}
-          ${o.stampPaperMode ? printOptTag('Stamp Paper', 'Yes (3.5" Margin)') : ''}
-        </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <div class="job-detail-label" style="margin:0;">Manage Each Document (${files.length})</div>
+        <span style="font-size:11px;color:var(--text-dim);">Edit color, copies, pages or click View for instant preview</span>
       </div>
-
-      <div class="job-detail-label" style="margin-bottom:8px;">Attached Documents & Photos (${(o.files || []).length})</div>
       <div class="files-list">
-        ${(o.files || []).map((f, idx) => {
+        ${files.map((f, idx) => {
           const dl = downloadUrls[idx] || downloadUrls.find(d => d.originalFilename === f.originalFilename) || {};
           const fileUrl = dl.downloadUrl || '';
-          const isImg = f.mimeType?.includes('image') || /\.(jpe?g|png|webp|bmp)$/i.test(f.originalFilename || '');
-          const pageBadge = f.pageRange 
-            ? `<span style="background:#fee2e2;color:#b91c1c;font-weight:700;padding:1px 6px;border-radius:4px;font-size:11px;">Pgs: ${escHtml(f.pageRange)}</span>` 
-            : `<span style="color:var(--text-muted);">${f.pageCount || 1} pgs</span>`;
-          const copyBadge = (f.copies && f.copies > 1) 
-            ? `<span style="background:#fef3c7;color:#92400e;font-weight:700;padding:1px 6px;border-radius:4px;font-size:11px;">${f.copies} copies</span>` 
-            : '';
-          const colorBadge = f.colorMode 
-            ? `<span style="background:${f.colorMode === 'color' ? '#dbeafe' : '#f1f5f9'};color:${f.colorMode === 'color' ? '#1e40af' : '#475569'};font-weight:700;padding:1px 6px;border-radius:4px;font-size:11px;">${f.colorMode === 'color' ? 'Color' : 'B&W'}</span>` 
-            : '';
+          const fo = window.fileOverrides[jobId][idx];
+          const isImg = f.mimeType?.includes('image') || /\.(jpe?g|png|webp|bmp|jfif)$/i.test(f.originalFilename || '');
+          const isPdf = !isImg && (f.mimeType?.includes('pdf') || /\.pdf$/i.test(f.originalFilename || ''));
+          const pageTotal = f.pageCount || 1;
           const docIcon = isImg
-            ? `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`
-            : `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+            ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`
+            : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
           return `
-          <div class="file-row" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#ffffff;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,0.03);">
-            <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
-              <div style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;background:var(--surface-subtle);border-radius:6px;">${docIcon}</div>
-              <div style="min-width:0;flex:1;">
-                <div class="file-name" style="font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(f.originalFilename)}</div>
-                <div class="file-meta" style="font-size:11.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;">
-                  ${pageBadge} ${copyBadge} ${colorBadge}
-                  <span style="color:var(--text-muted);">· ${formatSize(f.fileSize)}</span>
+          <div class="file-row" style="display:flex;flex-direction:column;gap:10px;padding:12px 14px;background:#ffffff;border:1px solid var(--border);border-radius:10px;margin-bottom:10px;box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+                ${files.length >= 2 ? `<input type="checkbox" class="merge-pick-cb-${jobId}" id="merge-pick-${jobId}-${idx}" data-idx="${idx}" onchange="updateVendorMergeBar('${jobId}')" style="width:16px;height:16px;cursor:pointer;accent-color:#2563eb;flex-shrink:0;" title="Select to merge onto 1 sheet" />` : ''}
+                <div id="job-file-thumb-${jobId}-${idx}" onclick="previewSpecificFile('${encodeURIComponent(fileUrl)}', '${escHtml(f.originalFilename)}', '${jobId}', ${idx})" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:40px;height:40px;background:var(--surface-subtle);border-radius:7px;border:1px solid var(--border);overflow:hidden;flex-shrink:0;" title="Click to preview">${docIcon}</div>
+                <div style="min-width:0;flex:1;">
+                  <div class="file-name" style="font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(f.originalFilename)}</div>
+                  <div class="file-meta" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
+                    ${pageTotal} ${pageTotal === 1 ? 'page' : 'pages'} · ${formatSize(f.fileSize)}
+                  </div>
                 </div>
               </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="previewSpecificFile('${encodeURIComponent(fileUrl)}', '${escHtml(f.originalFilename)}', '${jobId}', ${idx})">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  View
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="printSingleFileFromJob('${jobId}', ${idx})" title="Print only this document">
+                  Print File
+                </button>
+              </div>
             </div>
-            <div style="display:flex;gap:6px;align-items:center;margin-left:12px;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="previewSpecificFile('${encodeURIComponent(fileUrl)}', '${escHtml(f.originalFilename)}', '${jobId}', ${idx})">
-                 View Document
-              </button>
+
+            <!-- Per-Document Editable Settings Bar -->
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;border-top:1px dashed var(--border);flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="file-color-${jobId}-${idx}" class="btn btn-xs ${fo.colorMode === 'color' ? 'btn-primary' : 'btn-secondary'}" onclick="toggleFileOverrideColor('${jobId}', ${idx})">
+                  ${fo.colorMode === 'color' ? 'Full Color' : 'B&amp;W'}
+                </button>
+                <div style="display:flex;align-items:center;gap:4px;background:#f8fafc;border:1px solid var(--border);border-radius:6px;padding:2px 6px;">
+                  <button type="button" class="btn btn-secondary btn-xs" style="padding:1px 7px;" onclick="adjustFileOverrideCopies('${jobId}', ${idx}, -1)">-</button>
+                  <span id="file-copies-${jobId}-${idx}" style="font-size:12px;font-weight:700;min-width:46px;text-align:center;">${fo.copies} ${fo.copies === 1 ? 'copy' : 'copies'}</span>
+                  <button type="button" class="btn btn-secondary btn-xs" style="padding:1px 7px;" onclick="adjustFileOverrideCopies('${jobId}', ${idx}, 1)">+</button>
+                </div>
+                ${isPdf && pageTotal > 1 ? `
+                <button type="button" id="file-2on1-${jobId}-${idx}" class="btn btn-xs ${Number(fo.pagesPerSheet) === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleFileOverride2on1('${jobId}', ${idx})">
+                  ${Number(fo.pagesPerSheet) === 2 ? '2 Pages/Sheet' : '1 Page/Sheet'}
+                </button>` : ''}
+              </div>
+              ${isPdf && pageTotal > 1 ? `
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Pages:</span>
+                <input type="text" value="${escHtml(fo.pageRange || '')}" placeholder="All (${pageTotal})" oninput="setFileOverrideRange('${jobId}', ${idx}, this.value)" style="width:96px;font-size:12px;padding:3px 7px;border:1px solid var(--border);border-radius:6px;" />
+              </div>` : ''}
             </div>
           </div>`;
         }).join('')}
       </div>
+
+      ${files.length >= 2 ? `
+      <!-- Merge Selected Documents onto 1 A4 Sheet + Merge Options -->
+      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;margin-top:6px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <div>
+            <div style="font-size:12px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Merge Documents (2-on-1)</div>
+            <div id="merge-count-label-${jobId}" style="font-size:11px;color:var(--text-muted);">Check 2 or more files above to combine onto A4 sheets</div>
+          </div>
+          <button type="button" class="btn btn-xs btn-secondary" onclick="selectAllMergeFiles('${jobId}')">Select All (${files.length})</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;margin-bottom:10px;">
+          <div style="background:#ffffff;padding:7px 9px;border-radius:7px;border:1px solid var(--border);">
+            <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Arrangement</div>
+            <button type="button" id="vmo-orient-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;" onclick="toggleVendorMergeOption('${jobId}', 'orientation')">
+              ${vmo.orientation === 'landscape' ? 'Side by Side' : 'Top &amp; Bottom'}
+            </button>
+          </div>
+          <div style="background:#ffffff;padding:7px 9px;border-radius:7px;border:1px solid var(--border);">
+            <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Page Margin</div>
+            <button type="button" id="vmo-margin-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;" onclick="toggleVendorMergeOption('${jobId}', 'marginPt')">
+              ${vmo.marginPt === 0 ? 'Borderless (0)' : (vmo.marginPt <= 8 ? 'Tight (8pt)' : 'Normal (20pt)')}
+            </button>
+          </div>
+          <div style="background:#ffffff;padding:7px 9px;border-radius:7px;border:1px solid var(--border);">
+            <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Cut Border</div>
+            <button type="button" id="vmo-border-${jobId}" class="btn btn-xs ${vmo.drawBorder ? 'btn-primary' : 'btn-secondary'}" style="width:100%;" onclick="toggleVendorMergeOption('${jobId}', 'drawBorder')">
+              ${vmo.drawBorder ? 'Border On' : 'Border Off'}
+            </button>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="btn-merge-preview-${jobId}" class="btn btn-secondary btn-sm" style="flex:1;" onclick="runVendorMergeAction('${jobId}', 'preview')">
+            Preview Merged Sheet
+          </button>
+          <button type="button" id="btn-merge-print-${jobId}" class="btn btn-primary btn-sm" style="flex:1;" onclick="runVendorMergeAction('${jobId}', 'print')">
+            Print Merged Now
+          </button>
+        </div>
+      </div>` : ''}
     `;
 
     document.getElementById('job-modal-content').innerHTML = content;
@@ -1006,33 +1078,115 @@ window.openJobModal = async function(jobId) {
     const actionsHtml = canAct ? `
       <button class="btn btn-primary" onclick="printJobRow('${jobId}');closeJobModal();">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-        Print Now
+        Print All (${files.length})
       </button>
-      <button class="btn btn-success" style="background:#10b981;color:#ffffff;border:none;" onclick="completeJobRow('${jobId}');closeJobModal();" title="Mark print completed and ready">
+      <button class="btn" style="background:#059669;color:#ffffff;border:none;display:inline-flex;align-items:center;gap:6px;" onclick="completeJobRow('${jobId}');closeJobModal();" title="Mark print completed and ready">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
         Mark Done
-      </button>
-      <button class="btn btn-secondary" onclick="previewJobRow('${jobId}')">
-        Preview Full Document
-      </button>
-      <button class="btn btn-success" style="background:#16a34a;color:#ffffff;border:none;" onclick="sendWhatsAppReady('${jobId}', '${escHtml(o.customerPhone || '')}', '${escHtml(pickupCode)}', '${o.amountRupees || '0.00'}')">
-        WhatsApp Ready
       </button>
       <button class="btn btn-danger" onclick="closeJobModal();openRejectModal('${jobId}')">
         Reject Job
       </button>
     ` : `
-      <button class="btn btn-success" style="background:#16a34a;color:#ffffff;border:none;" onclick="sendWhatsAppReady('${jobId}', '${escHtml(o.customerPhone || '')}', '${escHtml(pickupCode)}', '${o.amountRupees || '0.00'}')">
-        WhatsApp Ready
-      </button>
       <button class="btn btn-secondary" onclick="printJobRow('${jobId}');closeJobModal();">
-        Reprint
+        Reprint All
       </button>
       <span style="color:var(--text-dim);font-size:12.5px;margin-left:8px;">Job is ${job.status}</span>
     `;
 
     document.getElementById('job-modal-actions').innerHTML = actionsHtml;
+
+    // Non-blocking background pre-cache so clicking "View" opens instantaneously in < 50ms
+    _precacheJobFiles(jobId, files, downloadUrls);
   } catch (err) {
     document.getElementById('job-modal-content').innerHTML = `<div style="color:var(--red);padding:20px;">${err.message}</div>`;
+  }
+};
+
+// Lightweight Built-In Document Viewer State & Functions
+let _viewerState = { jobId: null, index: 0, fileUrl: '', localFileUrl: '', targetPath: '', filename: '', ext: '', zoom: 1, rotation: 0 };
+
+async function _precacheJobFiles(jobId, files, downloadUrls) {
+  if (!window.electronAPI?.cacheJobFile) return;
+  for (let idx = 0; idx < files.length; idx++) {
+    const f = files[idx];
+    const dl = downloadUrls[idx] || downloadUrls.find(d => d.originalFilename === f.originalFilename) || {};
+    if (!dl.downloadUrl) continue;
+    window.electronAPI.cacheJobFile({
+      fileUrl: dl.downloadUrl,
+      filename: f.originalFilename,
+      jobId,
+      index: idx
+    }).then((res) => {
+      if (res && res.success && res.localFileUrl) {
+        const isImg = /\.(jpe?g|png|webp|bmp|gif|jfif)$/i.test(res.ext || '');
+        if (isImg) {
+          const thumbEl = document.getElementById(`job-file-thumb-${jobId}-${idx}`);
+          if (thumbEl) {
+            thumbEl.innerHTML = `<img src="${res.localFileUrl}" style="width:100%;height:100%;object-fit:cover;" alt="preview" />`;
+          }
+        }
+      }
+    }).catch(() => {});
+  }
+}
+
+function _applyViewerTransform() {
+  const img = document.getElementById('doc-viewer-img');
+  const lbl = document.getElementById('doc-viewer-zoom-label');
+  if (img) img.style.transform = `scale(${_viewerState.zoom}) rotate(${_viewerState.rotation}deg)`;
+  if (lbl) lbl.innerText = `${Math.round(_viewerState.zoom * 100)}%`;
+}
+
+window.adjustViewerZoom = function(delta) {
+  _viewerState.zoom = Math.max(0.5, Math.min(3.5, _viewerState.zoom + delta));
+  _applyViewerTransform();
+};
+
+window.rotateViewerImage = function(deg) {
+  _viewerState.rotation = (_viewerState.rotation + deg) % 360;
+  _applyViewerTransform();
+};
+
+window.resetViewerTransform = function() {
+  _viewerState.zoom = 1;
+  _viewerState.rotation = 0;
+  _applyViewerTransform();
+};
+
+window.closeDocViewer = function() {
+  document.getElementById('doc-viewer-modal').classList.remove('active');
+  const pdfEl = document.getElementById('doc-viewer-pdf');
+  const imgEl = document.getElementById('doc-viewer-img');
+  if (pdfEl) pdfEl.src = 'about:blank';
+  if (imgEl) imgEl.src = '';
+};
+
+window.openViewerFileInBrowser = async function() {
+  if (!_viewerState.fileUrl && !_viewerState.targetPath) return;
+  try {
+    if (_viewerState.isMerged && _viewerState.localFileUrl) {
+      await window.electronAPI.openExternal(_viewerState.localFileUrl);
+    } else if (_viewerState.fileUrl && (_viewerState.fileUrl.startsWith('http://') || _viewerState.fileUrl.startsWith('https://'))) {
+      await window.electronAPI.openExternal(_viewerState.fileUrl);
+    } else {
+      await window.electronAPI.previewJob({
+        fileUrl: _viewerState.fileUrl,
+        filename: _viewerState.filename,
+        jobId: _viewerState.jobId,
+        index: _viewerState.index
+      });
+    }
+  } catch (err) {
+    showToast(`Could not open externally: ${err.message}`, 'error');
+  }
+};
+
+window.printCurrentViewerFile = async function() {
+  if (_viewerState.isMerged && _viewerState.jobId) {
+    await runVendorMergeAction(_viewerState.jobId, 'print');
+  } else if (_viewerState.jobId !== null && _viewerState.index !== undefined) {
+    await printSingleFileFromJob(_viewerState.jobId, _viewerState.index);
   }
 };
 
@@ -1042,14 +1196,54 @@ window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) 
     showToast('Document download URL not available.', 'error');
     return;
   }
-  showToast('Opening document...', 'info');
+
+  const modal = document.getElementById('doc-viewer-modal');
+  const titleEl = document.getElementById('doc-viewer-title');
+  const badgeEl = document.getElementById('doc-viewer-badge');
+  const loadingEl = document.getElementById('doc-viewer-loading');
+  const imgEl = document.getElementById('doc-viewer-img');
+  const pdfEl = document.getElementById('doc-viewer-pdf');
+  const fallbackEl = document.getElementById('doc-viewer-fallback');
+  const toolbarEl = document.getElementById('doc-viewer-img-toolbar');
+
+  _viewerState = { jobId, index: index ?? 0, fileUrl, localFileUrl: '', targetPath: '', filename: filename || 'Document', ext: '', zoom: 1, rotation: 0 };
+  _applyViewerTransform();
+
+  if (titleEl) titleEl.innerText = filename || 'Document Preview';
+  if (loadingEl) loadingEl.style.display = 'block';
+  if (imgEl) { imgEl.style.display = 'none'; imgEl.src = ''; }
+  if (pdfEl) { pdfEl.style.display = 'none'; pdfEl.src = 'about:blank'; }
+  if (fallbackEl) fallbackEl.style.display = 'none';
+  if (toolbarEl) toolbarEl.style.display = 'none';
+  modal.classList.add('active');
+
   try {
-    const res = await window.electronAPI.previewJob({ fileUrl, filename, jobId, index: index ?? 0 });
-    if (res && !res.success) {
-      showToast(`Preview failed: ${res.error || 'Could not open file'}`, 'error');
+    const res = await window.electronAPI.cacheJobFile({ fileUrl, filename, jobId, index: index ?? 0 });
+    if (!res || !res.success) {
+      throw new Error(res?.error || 'Could not load preview');
+    }
+    _viewerState.localFileUrl = res.localFileUrl;
+    _viewerState.targetPath = res.targetPath;
+    _viewerState.ext = res.ext || '';
+
+    const ext = (res.ext || '').toLowerCase();
+    if (badgeEl) badgeEl.innerText = ext.replace('.', '').toUpperCase() || 'FILE';
+    if (loadingEl) loadingEl.style.display = 'none';
+
+    if (/\.(jpe?g|png|webp|bmp|gif|jfif)$/i.test(ext)) {
+      imgEl.src = res.localFileUrl;
+      imgEl.style.display = 'block';
+      toolbarEl.style.display = 'flex';
+    } else if (ext === '.pdf') {
+      pdfEl.src = `${res.localFileUrl}#toolbar=1&navpanes=0&view=FitH`;
+      pdfEl.style.display = 'block';
+    } else {
+      fallbackEl.style.display = 'block';
     }
   } catch (err) {
-    showToast(`Error: ${err.message}`, 'error');
+    if (loadingEl) loadingEl.style.display = 'none';
+    if (fallbackEl) fallbackEl.style.display = 'block';
+    showToast(`Preview notice: ${err.message}`, 'error');
   }
 };
 
@@ -1189,39 +1383,47 @@ function _renderJobsTable(tbody, jobs) {
 
 //  Row Actions 
 window.jobOverrides = window.jobOverrides || {};
+window.fileOverrides = window.fileOverrides || {};
 
-window.adjustJobCopies = function(jobId, delta) {
+window.toggleJobDuplex = function(jobId) {
   window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
-  let cur = window.jobOverrides[jobId].copies;
-  if (cur === undefined) {
-    const el = document.getElementById(`override-copies-${jobId}`);
-    cur = el ? parseInt(el.innerText, 10) : 1;
+  let cur = window.jobOverrides[jobId].duplexMode;
+  if (!cur) {
+    const btn = document.getElementById(`override-duplex-${jobId}`);
+    cur = btn && btn.innerText.includes('Both') ? 'duplexlong' : 'simplex';
   }
-  const next = Math.max(1, Math.min(50, cur + delta));
-  window.jobOverrides[jobId].copies = next;
-  const el = document.getElementById(`override-copies-${jobId}`);
-  if (el) el.innerText = next;
+  const next = cur === 'duplexlong' ? 'simplex' : 'duplexlong';
+  window.jobOverrides[jobId].duplexMode = next;
+  const btn = document.getElementById(`override-duplex-${jobId}`);
+  if (btn) {
+    btn.className = `btn btn-xs ${next === 'duplexlong' ? 'btn-primary' : 'btn-secondary'}`;
+    btn.innerText = next === 'duplexlong' ? 'Both Sides' : 'Single Side';
+  }
 };
 
-window.toggleJobColor = function(jobId) {
+window.toggleJobLayout = function(jobId) {
   window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
-  let cur = window.jobOverrides[jobId].colorMode;
+  let cur = window.jobOverrides[jobId].pagesPerSheet;
   if (!cur) {
-    const btn = document.getElementById(`override-color-${jobId}`);
-    cur = btn && btn.innerText.includes('Color') ? 'color' : 'monochrome';
+    const btn = document.getElementById(`override-layout-${jobId}`);
+    cur = btn && btn.innerText.includes('2') ? 2 : 1;
   }
-  const next = cur === 'color' ? 'monochrome' : 'color';
-  window.jobOverrides[jobId].colorMode = next;
-  const btn = document.getElementById(`override-color-${jobId}`);
+  const next = Number(cur) === 2 ? 1 : 2;
+  window.jobOverrides[jobId].pagesPerSheet = next;
+  const btn = document.getElementById(`override-layout-${jobId}`);
   if (btn) {
-    btn.className = `btn btn-xs ${next === 'color' ? 'btn-primary' : 'btn-secondary'}`;
-    btn.innerText = next === 'color' ? 'Color' : 'Black & White';
+    btn.className = `btn btn-xs ${next === 2 ? 'btn-primary' : 'btn-secondary'}`;
+    btn.innerText = next === 2 ? '2 on 1' : '1 Per Sheet';
   }
 };
 
 window.toggleJobStamp = function(jobId) {
   window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
-  const cur = Boolean(window.jobOverrides[jobId].stampPaperMode);
+  let cur = window.jobOverrides[jobId].stampPaperMode;
+  if (cur === undefined) {
+    const btn = document.getElementById(`override-stamp-${jobId}`);
+    cur = btn ? btn.innerText.includes('Stamp') : false;
+  }
   const next = !cur;
   window.jobOverrides[jobId].stampPaperMode = next;
   const btn = document.getElementById(`override-stamp-${jobId}`);
@@ -1231,19 +1433,179 @@ window.toggleJobStamp = function(jobId) {
   }
 };
 
-window.sendWhatsAppReady = function(jobId, phone, pickupCode, amount) {
-  let targetPhone = phone ? phone.trim().replace(/\D/g, '') : '';
-  if (!targetPhone) {
-    const input = window.prompt('Enter customer 10-digit WhatsApp number:', '');
-    if (!input) return;
-    targetPhone = input.trim().replace(/\D/g, '');
+window.toggleFileOverrideColor = function(jobId, idx) {
+  window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
+  window.fileOverrides[jobId][idx] = window.fileOverrides[jobId][idx] || {};
+  let cur = window.fileOverrides[jobId][idx].colorMode;
+  if (!cur) {
+    const btn = document.getElementById(`file-color-${jobId}-${idx}`);
+    cur = btn && btn.innerText.includes('Color') ? 'color' : 'monochrome';
   }
-  if (targetPhone.length === 10) targetPhone = '91' + targetPhone;
-  const shopName = config.shopName || 'Print Station';
-  const text = `Namaste! Your print job ${pickupCode} is ready for pickup at ${shopName}. Total: Rs. ${amount}. Thank you!`;
-  const url = `https://wa.me/${targetPhone}?text=${encodeURIComponent(text)}`;
-  window.electronAPI.openExternal(url);
-  showToast(`WhatsApp message opened for ${pickupCode}`, 'success');
+  const next = cur === 'color' ? 'monochrome' : 'color';
+  window.fileOverrides[jobId][idx].colorMode = next;
+  const btn = document.getElementById(`file-color-${jobId}-${idx}`);
+  if (btn) {
+    btn.className = `btn btn-xs ${next === 'color' ? 'btn-primary' : 'btn-secondary'}`;
+    btn.innerText = next === 'color' ? 'Full Color' : 'B&W';
+  }
+};
+
+window.adjustFileOverrideCopies = function(jobId, idx, delta) {
+  window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
+  window.fileOverrides[jobId][idx] = window.fileOverrides[jobId][idx] || {};
+  let cur = window.fileOverrides[jobId][idx].copies;
+  if (cur === undefined) {
+    const el = document.getElementById(`file-copies-${jobId}-${idx}`);
+    cur = el ? parseInt(el.innerText, 10) || 1 : 1;
+  }
+  const next = Math.max(1, Math.min(50, cur + delta));
+  window.fileOverrides[jobId][idx].copies = next;
+  const el = document.getElementById(`file-copies-${jobId}-${idx}`);
+  if (el) el.innerText = `${next} ${next === 1 ? 'copy' : 'copies'}`;
+};
+
+window.toggleFileOverride2on1 = function(jobId, idx) {
+  window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
+  window.fileOverrides[jobId][idx] = window.fileOverrides[jobId][idx] || {};
+  const cur = Number(window.fileOverrides[jobId][idx].pagesPerSheet) === 2 ? 2 : 1;
+  const next = cur === 2 ? 1 : 2;
+  window.fileOverrides[jobId][idx].pagesPerSheet = next;
+  const btn = document.getElementById(`file-2on1-${jobId}-${idx}`);
+  if (btn) {
+    btn.className = `btn btn-xs ${next === 2 ? 'btn-primary' : 'btn-secondary'}`;
+    btn.innerText = next === 2 ? '2 Pages/Sheet' : '1 Page/Sheet';
+  }
+};
+
+window.setFileOverrideRange = function(jobId, idx, val) {
+  window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
+  window.fileOverrides[jobId][idx] = window.fileOverrides[jobId][idx] || {};
+  window.fileOverrides[jobId][idx].pageRange = String(val || '').trim();
+};
+
+function _getSelectedMergeIndices(jobId) {
+  const checks = Array.from(document.querySelectorAll(`.merge-pick-cb-${jobId}:checked`));
+  return checks.map(c => parseInt(c.dataset.idx, 10)).filter(n => !isNaN(n));
+}
+
+window.updateVendorMergeBar = function(jobId) {
+  const picked = _getSelectedMergeIndices(jobId);
+  const label = document.getElementById(`merge-count-label-${jobId}`);
+  if (label) {
+    label.innerText = picked.length >= 2
+      ? `${picked.length} documents selected — ready to merge 2-on-1`
+      : `Checked ${picked.length} — select at least 2 files above`;
+  }
+};
+
+window.selectAllMergeFiles = function(jobId) {
+  const checks = Array.from(document.querySelectorAll(`.merge-pick-cb-${jobId}`));
+  const allChecked = checks.length > 0 && checks.every(c => c.checked);
+  checks.forEach(c => { c.checked = !allChecked; });
+  window.updateVendorMergeBar(jobId);
+};
+
+window.toggleVendorMergeOption = function(jobId, field) {
+  window.vendorMergeOpts = window.vendorMergeOpts || {};
+  const opts = window.vendorMergeOpts[jobId] = window.vendorMergeOpts[jobId] || { orientation: 'portrait', marginPt: 20, drawBorder: false };
+  if (field === 'orientation') {
+    opts.orientation = opts.orientation === 'landscape' ? 'portrait' : 'landscape';
+    const btn = document.getElementById(`vmo-orient-${jobId}`);
+    if (btn) btn.innerText = opts.orientation === 'landscape' ? 'Side by Side' : 'Top & Bottom';
+  } else if (field === 'marginPt') {
+    opts.marginPt = opts.marginPt === 20 ? 8 : (opts.marginPt === 8 ? 0 : 20);
+    const btn = document.getElementById(`vmo-margin-${jobId}`);
+    if (btn) btn.innerText = opts.marginPt === 0 ? 'Borderless (0)' : (opts.marginPt <= 8 ? 'Tight (8pt)' : 'Normal (20pt)');
+  } else if (field === 'drawBorder') {
+    opts.drawBorder = !opts.drawBorder;
+    const btn = document.getElementById(`vmo-border-${jobId}`);
+    if (btn) {
+      btn.className = `btn btn-xs ${opts.drawBorder ? 'btn-primary' : 'btn-secondary'}`;
+      btn.innerText = opts.drawBorder ? 'Border On' : 'Border Off';
+    }
+  }
+};
+
+window.runVendorMergeAction = async function(jobId, action) {
+  let picked = _getSelectedMergeIndices(jobId);
+  if (picked.length < 2) {
+    const checks = Array.from(document.querySelectorAll(`.merge-pick-cb-${jobId}`));
+    if (checks.length === 2) {
+      checks.forEach(c => { c.checked = true; });
+      window.updateVendorMergeBar(jobId);
+      picked = _getSelectedMergeIndices(jobId);
+    } else {
+      showToast('Select at least 2 files to merge onto 1 sheet', 'error');
+      return;
+    }
+  }
+  const btn = document.getElementById(`btn-merge-${action}-${jobId}`);
+  const origText = btn ? btn.innerText : '';
+  if (btn) { btn.disabled = true; btn.innerText = action === 'preview' ? 'Merging...' : 'Printing...'; }
+  try {
+    const meta = await _getJobDownloadMeta(jobId);
+    const allFiles = _applyFileOverrides(jobId, meta.files);
+    const selectedFiles = picked.map(i => ({ ...allFiles[i], origIdx: i })).filter(Boolean);
+    const vmo = (window.vendorMergeOpts && window.vendorMergeOpts[jobId]) || {};
+    const jobOv = (window.jobOverrides && window.jobOverrides[jobId]) || {};
+    const effectivePrintOptions = Object.assign({}, meta.printOptions, jobOv, {
+      pagesPerSheet: 2,
+      mergeSelected: true,
+      orientation: vmo.orientation || 'portrait',
+      marginPt: vmo.marginPt !== undefined ? vmo.marginPt : 20,
+      drawBorder: Boolean(vmo.drawBorder)
+    });
+
+    if (action === 'preview') {
+      const r = await window.electronAPI.mergeJobPreview({
+        jobId,
+        downloadUrls: selectedFiles,
+        printOptions: effectivePrintOptions
+      });
+      if (r && r.success && r.localFileUrl) {
+        _viewerState = {
+          jobId,
+          index: picked[0],
+          isMerged: true,
+          fileUrl: selectedFiles[0].url,
+          localFileUrl: r.localFileUrl,
+          targetPath: r.targetPath,
+          filename: `Merged_${selectedFiles.length}_Docs_2on1.pdf`,
+          ext: '.pdf',
+          zoom: 1,
+          rotation: 0
+        };
+        document.getElementById('doc-viewer-title').innerText = _viewerState.filename;
+        document.getElementById('doc-viewer-loading').style.display = 'none';
+        document.getElementById('doc-viewer-img').style.display = 'none';
+        document.getElementById('doc-viewer-img-toolbar').style.display = 'none';
+        document.getElementById('doc-viewer-fallback').style.display = 'none';
+        const pdfEl = document.getElementById('doc-viewer-pdf');
+        pdfEl.src = r.localFileUrl + '#toolbar=1&navpanes=0';
+        pdfEl.style.display = 'block';
+        document.getElementById('doc-viewer-modal').classList.add('active');
+      } else {
+        showToast(`Merge preview failed: ${r?.error || 'error'}`, 'error');
+      }
+    } else {
+      const r = await window.electronAPI.printJob({
+        jobId,
+        downloadUrls: selectedFiles,
+        printOptions: effectivePrintOptions,
+        skipServerComplete: selectedFiles.length < allFiles.length
+      });
+      if (r && r.success) {
+        showToast(`Printed merged sheet (${selectedFiles.length} docs)`, 'success');
+        logPrinterActivity(`Printed merged 2-on-1 (${selectedFiles.length} docs) for job #${jobId.substring(0, 8)}`, 'blue');
+      } else {
+        alert(`Merge print error: ${r?.error || 'Failed to print merged sheet'}`);
+      }
+    }
+  } catch (err) {
+    showToast(`Merge error: ${err.message}`, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerText = origText; }
+  }
 };
 
 /** Shared helper: get cached download-url metadata for a job (or fetch if stale) */
@@ -1252,21 +1614,64 @@ async function _getJobDownloadMeta(jobId) {
   return apiFetch(`dlurl:${jobId}`, `${config.serverUrl}/api/agent/jobs/${jobId}/download-url`, { headers: hdr }, CACHE_TTL.dlurl);
 }
 
+function _applyFileOverrides(jobId, files) {
+  const fOverrides = (window.fileOverrides && window.fileOverrides[jobId]) || {};
+  return (files || []).map((f, idx) => {
+    const ov = fOverrides[idx] || {};
+    return {
+      url: f.downloadUrl,
+      filename: f.originalFilename,
+      pageRange: ov.pageRange !== undefined ? ov.pageRange : f.pageRange,
+      copies: ov.copies !== undefined ? ov.copies : f.copies,
+      colorMode: ov.colorMode !== undefined ? ov.colorMode : f.colorMode,
+      pagesPerSheet: ov.pagesPerSheet !== undefined ? ov.pagesPerSheet : f.pagesPerSheet
+    };
+  });
+}
+
+window.printSingleFileFromJob = async function(jobId, idx) {
+  const btn = typeof event !== 'undefined' && event && event.target && event.target.closest ? event.target.closest('button') : null;
+  if (btn) { btn.disabled = true; btn.innerText = 'Printing...'; }
+  try {
+    const meta = await _getJobDownloadMeta(jobId);
+    const allFiles = _applyFileOverrides(jobId, meta.files);
+    const singleFile = allFiles[idx];
+    if (!singleFile) {
+      showToast('File not found in job', 'error');
+      return;
+    }
+    const overrides = (window.jobOverrides && window.jobOverrides[jobId]) || {};
+    const effectivePrintOptions = Object.assign({}, meta.printOptions, overrides, {
+      colorMode: singleFile.colorMode || meta.printOptions?.colorMode
+    });
+    const r = await window.electronAPI.printJob({
+      jobId,
+      downloadUrls: [singleFile],
+      printOptions: effectivePrintOptions,
+      skipServerComplete: true
+    });
+    if (r.success) {
+      showToast(`Sent ${singleFile.filename || 'document'} to printer`, 'success');
+      logPrinterActivity(`Printed single file ${singleFile.filename || `#${idx + 1}`} for job #${jobId.substring(0, 8)}`, 'blue');
+    } else {
+      alert(`Print error: ${r.error || 'Failed to send file to printer.'}`);
+    }
+  } catch (err) {
+    alert(`Print error: ${err.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerText = 'Print File'; }
+  }
+};
+
 window.printJobRow = async function(jobId) {
-  const btn = event && event.target;
+  const btn = typeof event !== 'undefined' && event && event.target && event.target.closest ? event.target.closest('button') : null;
   if (btn) { btn.disabled = true; btn.innerText = 'Printing...'; }
 
   try {
-    // Uses cached presigned URL  no extra round-trip if viewed recently
+    // Uses cached presigned URL — no extra round-trip if viewed recently
     const meta = await _getJobDownloadMeta(jobId);
-    const downloadUrls = meta.files.map(f => ({
-      url: f.downloadUrl,
-      filename: f.originalFilename,
-      pageRange: f.pageRange,
-      copies: f.copies,
-      colorMode: f.colorMode
-    }));
-    const overrides = window.jobOverrides[jobId] || {};
+    const downloadUrls = _applyFileOverrides(jobId, meta.files);
+    const overrides = (window.jobOverrides && window.jobOverrides[jobId]) || {};
     const effectivePrintOptions = Object.assign({}, meta.printOptions, overrides);
     const r = await window.electronAPI.printJob({ jobId, downloadUrls, printOptions: effectivePrintOptions });
     if (r.success) {
@@ -1308,19 +1713,11 @@ window.completeJobRow = async function(jobId) {
 
 window.previewJobRow = async function(jobId) {
   try {
-    // Uses cached presigned URL  no server call if already fetched
+    // Uses cached presigned URL — opens instant in-built document viewer
     const meta = await _getJobDownloadMeta(jobId);
     if (meta.files && meta.files[0]) {
       const f = meta.files[0];
-      const r = await window.electronAPI.previewJob({
-        fileUrl: f.downloadUrl,
-        filename: f.originalFilename,
-        jobId,
-        index: 0
-      });
-      if (r && !r.success) {
-        showToast(`Preview failed: ${r.error || 'Could not open file'}`, 'error');
-      }
+      await window.previewSpecificFile(encodeURIComponent(f.downloadUrl), f.originalFilename || 'document', jobId, 0);
     } else {
       showToast('No files attached to this job', 'error');
     }
@@ -1328,6 +1725,15 @@ window.previewJobRow = async function(jobId) {
     showToast(`Preview error: ${err.message}`, 'error');
   }
 };
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const viewer = document.getElementById('doc-viewer-modal');
+    if (viewer && viewer.classList.contains('active')) {
+      window.closeDocViewer && window.closeDocViewer();
+    }
+  }
+});
 
 //  QR Page 
 let _cachedQrData = null;

@@ -1187,28 +1187,44 @@
       font-weight: 800;
       line-height: 1.1;
     }
-    .thumb-strip {
+    .doc-merge-bar {
       display: flex;
       align-items: center;
-      gap: 8px;
-      overflow-x: auto;
-      padding: 8px 10px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border-subtle);
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background: #f8fafc;
+      border: 1px dashed var(--brand-blue-border);
       border-radius: var(--radius-md);
-      margin-bottom: 12px;
     }
-    .thumb-strip-item {
+    .bulk-doc-option-card.merge-picked {
+      border-color: var(--brand-blue);
+      background: var(--brand-blue-soft);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+    }
+    .merge-order-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 800;
+      background: var(--brand-blue);
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+    .merge-layout-diagram {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
+      padding: 8px 10px;
       background: #ffffff;
-      border: 1px solid var(--border-subtle);
+      border: 1px solid var(--brand-blue-border);
       border-radius: 8px;
-      padding: 4px 8px 4px 4px;
-      flex-shrink: 0;
-      max-width: 170px;
-      cursor: pointer;
+      margin-top: 8px;
     }
     .direction-hint {
       font-size: 11.5px;
@@ -1500,29 +1516,127 @@
                 <span class="block-counter" x-text="fileList.length === 1 ? fileList[0].name : `${fileList.length} files`"></span>
               </div>
 
-              <!-- Visual Preview Strip (so customer doesn't rely on filename alone) -->
-              <div class="thumb-strip">
-                <template x-for="(f, idx) in fileList" :key="'strip_' + f.id">
-                  <div class="thumb-strip-item" @click="(f.previewUrl || f.thumbDataUrl) ? openViewer(f) : null" :title="(f.previewUrl || f.thumbDataUrl) ? 'Tap to view image' : f.name">
-                    <template x-if="f.previewUrl || f.thumbDataUrl">
-                      <img :src="f.previewUrl || f.thumbDataUrl" style="width:30px;height:30px;border-radius:6px;object-fit:cover;flex-shrink:0;" alt="preview">
-                    </template>
-                    <template x-if="!(f.previewUrl || f.thumbDataUrl)">
-                      <div style="width:30px;height:30px;border-radius:6px;background:#fee2e2;color:#b91c1c;display:flex;align-items:center;justify-content:center;font-size:8.5px;font-weight:800;flex-shrink:0;">PDF</div>
-                    </template>
-                    <div style="min-width:0;">
-                      <div style="font-size:11px;font-weight:700;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" x-text="f.name"></div>
-                      <div style="font-size:10px;color:var(--text-tertiary);" x-text="`${f.activePages || f.pageCount} pg`"></div>
+              <!-- Vertical Document List (always crisp vertical layout, no horizontal scroll) -->
+              <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+                <template x-for="(f, idx) in fileList" :key="'s2_' + f.id">
+                  <div class="bulk-doc-option-card"
+                       :class="{ 'merge-picked': mergeSelectMode && mergePairIds.includes(f.id) }"
+                       @click="mergeSelectMode ? toggleMergeCandidate(f.id) : null"
+                       :style="mergeSelectMode ? 'cursor:pointer;' : ''">
+                    <div style="display:flex;align-items:center;gap:10px;justify-content:space-between;">
+                      <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+                        <template x-if="mergeSelectMode">
+                          <span class="merge-order-badge"
+                                :style="mergePairIds.includes(f.id) ? '' : 'background:#e2e8f0;color:#475569;'"
+                                x-text="mergePairIds.indexOf(f.id) === 0 ? '1st' : (mergePairIds.indexOf(f.id) === 1 ? '2nd' : '+')"></span>
+                        </template>
+                        <template x-if="f.previewUrl || f.thumbDataUrl">
+                          <img :src="f.previewUrl || f.thumbDataUrl" class="mini-doc-thumb" alt="preview" @click.stop="openViewer(f)" title="Tap to preview">
+                        </template>
+                        <template x-if="!(f.previewUrl || f.thumbDataUrl)">
+                          <div class="mini-doc-placeholder" @click.stop="f.docType === 'pdf' ? null : null">
+                            <span>PDF</span>
+                            <span style="font-size:8px;font-weight:700;opacity:0.8;" x-text="(f.activePages || f.pageCount) + 'p'"></span>
+                          </div>
+                        </template>
+                        <div style="min-width:0;flex:1;">
+                          <div style="font-size:12.5px;font-weight:700;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" x-text="f.name"></div>
+                          <div style="font-size:11px;color:var(--text-tertiary);display:flex;align-items:center;gap:6px;margin-top:2px;flex-wrap:wrap;">
+                            <span x-text="`${f.activePages || f.pageCount} ${(f.activePages || f.pageCount) === 1 ? 'page' : 'pages'}`"></span>
+                            <template x-if="!bulkCustomizeMode && fileList.length > 1">
+                              <span style="color:var(--text-secondary);" x-text="`· ${(f.colorMode || colorMode) === 'color' ? 'Color' : 'B&W'} · ${f.copies || copies || 1}x`"></span>
+                            </template>
+                            <template x-if="(f.previewUrl || f.thumbDataUrl) && !mergeSelectMode">
+                              <button type="button" @click.stop="openViewer(f)" style="background:none;border:none;color:var(--brand-blue);font-size:11px;font-weight:700;cursor:pointer;padding:0;text-decoration:underline;">View</button>
+                            </template>
+                            <template x-if="f.mergedBackup && !mergeSelectMode">
+                              <button type="button" @click.stop="undoMergeDoc(f.id)" style="background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:5px;padding:1px 6px;font-size:10px;font-weight:700;cursor:pointer;">Undo Merge</button>
+                            </template>
+                          </div>
+                        </div>
+                      </div>
                     </div>
+
+                    <!-- Per-Document Controls (shown inline when Customize Each File is active) -->
+                    <template x-if="fileList.length > 1 && bulkCustomizeMode && !mergeSelectMode">
+                      <div style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px dashed var(--border-subtle);" @click.stop>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                          <div class="segmented-tabs" style="flex:1;min-width:140px;">
+                            <button type="button" class="segmented-tab" style="padding:6px 8px;font-size:11.5px;" :class="{ 'active': (f.colorMode || colorMode) !== 'color' }" @click="setDocColor(f, 'monochrome')">
+                              <span>B&amp;W</span>
+                            </button>
+                            <button type="button" class="segmented-tab" style="padding:6px 8px;font-size:11.5px;" :class="{ 'active': (f.colorMode || colorMode) === 'color' }" @click="setDocColor(f, 'color')">
+                              <span>Color</span>
+                            </button>
+                          </div>
+                          <div class="mini-stepper">
+                            <button type="button" class="mini-step-btn" @click="decrementDocCopies(f)" title="Decrease">-</button>
+                            <span class="mini-step-val" x-text="`${f.copies || 1} ${(f.copies || 1) === 1 ? 'copy' : 'copies'}`"></span>
+                            <button type="button" class="mini-step-btn" @click="incrementDocCopies(f)" title="Increase">+</button>
+                          </div>
+                        </div>
+
+                        <!-- Per-PDF Pages & 2-on-1 Layout (ONLY for this multi-page PDF) -->
+                        <template x-if="f.docType === 'pdf' && f.pageCount > 1">
+                          <div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px dashed var(--border-subtle);">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                              <span style="font-size:11px;font-weight:600;color:var(--text-secondary);">Pages (<span x-text="f.pageCount"></span>)</span>
+                              <div style="display:flex;gap:6px;align-items:center;">
+                                <button type="button" class="doc-pill-btn" :class="{ 'active': f.showCustomRange || !!f.pageRange }" @click="f.showCustomRange = !f.showCustomRange">
+                                  <span x-text="f.pageRange ? `Range: ${f.pageRange}` : 'All Pages'"></span>
+                                </button>
+                                <button type="button" x-show="shopInfo.printOptions?.allow2on1 !== false" class="doc-pill-btn" :class="{ 'active': (f.pagesPerSheet || 1) === 2 }" @click="toggleDoc2on1(f)">
+                                  <span x-text="(f.pagesPerSheet || 1) === 2 ? '2 Pages/Sheet' : '1 Page/Sheet'"></span>
+                                </button>
+                              </div>
+                            </div>
+                            <div x-show="f.showCustomRange || !!f.pageRange" style="display:flex;gap:6px;align-items:center;">
+                              <input type="text" x-model="f.pageRange" @input="recalculateDocPages(f)" placeholder="e.g. 1-3, 5" class="modern-input" style="font-size:12px;padding:5px 8px;flex:1;" />
+                              <button type="button" class="crop-btn cancel" style="padding:5px 8px;font-size:11px;" @click="f.pageRange = ''; recalculateDocPages(f); f.showCustomRange = false;">All</button>
+                            </div>
+                          </div>
+                        </template>
+                      </div>
+                    </template>
                   </div>
                 </template>
               </div>
 
+              <!-- Combine Any 2 Documents onto 1 A4 Sheet (Real-Life Selective Merge) -->
+              <div x-show="fileList.length >= 2 && shopInfo.printOptions?.allow2on1 !== false" style="margin-bottom:14px;">
+                <div class="doc-merge-bar">
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-size:12px;font-weight:700;color:var(--text-primary);">Merge any 2 docs onto 1 A4 sheet</div>
+                    <div style="font-size:11px;color:var(--text-secondary);" x-text="mergeSelectMode ? (mergePairIds.length === 2 ? 'Ready to combine onto 1 sheet below' : `Tap ${2 - mergePairIds.length} more file in the list above`) : 'Best for 2 photos, front/back IDs, or two receipts'"></div>
+                  </div>
+                  <button type="button" class="doc-pill-btn" :class="{ 'active': mergeSelectMode }" @click="mergeSelectMode ? cancelMergeSelect() : (mergeSelectMode = true)">
+                    <span x-text="mergeSelectMode ? 'Cancel' : 'Select 2 Docs'"></span>
+                  </button>
+                </div>
+
+                <div x-show="mergeSelectMode && mergePairIds.length === 2" class="merge-layout-diagram" style="flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px;">
+                  <div style="font-size:11.5px;font-weight:700;color:var(--text-primary);">How should they sit on the sheet?</div>
+                  <div class="segmented-tabs">
+                    <button type="button" class="segmented-tab" style="padding:7px 8px;font-size:11.5px;" :class="{ 'active': mergeArrangement === 'top-bottom' }" @click="mergeArrangement = 'top-bottom'">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="8" rx="1"/><rect x="5" y="13" width="14" height="8" rx="1"/></svg>
+                      <span>Top &amp; Bottom</span>
+                    </button>
+                    <button type="button" class="segmented-tab" style="padding:7px 8px;font-size:11.5px;" :class="{ 'active': mergeArrangement === 'side-by-side' }" @click="mergeArrangement = 'side-by-side'">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="8" height="14" rx="1"/><rect x="13" y="5" width="8" height="14" rx="1"/></svg>
+                      <span>Side by Side</span>
+                    </button>
+                  </div>
+                  <button type="button" class="primary-submit-btn" style="width:100%;justify-content:center;padding:10px 12px;font-size:13px;" :disabled="loading" @click="mergeSelectedPair()">
+                    <span>Merge These 2 onto 1 Sheet</span>
+                  </button>
+                </div>
+              </div>
+
               <!-- Bulk Mode Toggle (ONLY when multiple files are selected) -->
-              <div x-show="fileList.length > 1" style="margin-bottom:14px;">
+              <div x-show="fileList.length > 1 && !mergeSelectMode" style="margin-bottom:14px;">
                 <div class="segmented-tabs">
                   <button type="button" class="segmented-tab" :class="{ 'active': !bulkCustomizeMode }" @click="setBulkCustomizeMode(false)">
-                    <span>Same for All (<span x-text="fileList.length"></span>)</span>
+                    <span>Same Settings for All (<span x-text="fileList.length"></span>)</span>
                   </button>
                   <button type="button" class="segmented-tab" :class="{ 'active': bulkCustomizeMode }" @click="setBulkCustomizeMode(true)">
                     <span>Customize Each File</span>
@@ -1530,8 +1644,8 @@
                 </div>
               </div>
 
-              <!-- MODE A: Uniform Options (Single File OR Same for All Bulk) -->
-              <div x-show="fileList.length === 1 || !bulkCustomizeMode" style="display:flex;flex-direction:column;gap:14px;">
+              <!-- MODE A: Uniform Options (Single File OR Same Settings for All) -->
+              <div x-show="(fileList.length === 1 || !bulkCustomizeMode) && !mergeSelectMode" style="display:flex;flex-direction:column;gap:14px;">
 
                 <!-- Color Mode -->
                 <div class="field-row" x-show="shopInfo.printOptions?.allowBW || shopInfo.printOptions?.allowColor">
@@ -1577,112 +1691,48 @@
                   </div>
                 </div>
 
-                <!-- Single Multi-Page PDF: Page Range Picker -->
+                <!-- Single Multi-Page PDF: Page Range & Optional 2-Pages-per-Sheet -->
                 <template x-if="fileList.length === 1 && fileList[0].docType === 'pdf' && fileList[0].pageCount > 1">
-                  <div class="field-row">
-                    <div class="field-label">Pages to Print (Total: <span x-text="fileList[0].pageCount"></span>)</div>
-                    <div class="segmented-tabs">
-                      <button type="button" class="segmented-tab" :class="{ 'active': !fileList[0].showCustomRange && !fileList[0].pageRange }" @click="fileList[0].pageRange = ''; recalculateDocPages(fileList[0]); fileList[0].showCustomRange = false;">
-                        <span>All Pages (<span x-text="fileList[0].pageCount"></span>)</span>
-                      </button>
-                      <button type="button" class="segmented-tab" :class="{ 'active': fileList[0].showCustomRange || !!fileList[0].pageRange }" @click="fileList[0].showCustomRange = true;">
-                        <span x-text="fileList[0].pageRange ? `Pages: ${fileList[0].pageRange}` : 'Custom Range'"></span>
-                      </button>
+                  <div style="display:flex;flex-direction:column;gap:12px;">
+                    <div class="field-row">
+                      <div class="field-label">Pages to Print (Total: <span x-text="fileList[0].pageCount"></span>)</div>
+                      <div class="segmented-tabs">
+                        <button type="button" class="segmented-tab" :class="{ 'active': !fileList[0].showCustomRange && !fileList[0].pageRange }" @click="fileList[0].pageRange = ''; recalculateDocPages(fileList[0]); fileList[0].showCustomRange = false;">
+                          <span>All Pages (<span x-text="fileList[0].pageCount"></span>)</span>
+                        </button>
+                        <button type="button" class="segmented-tab" :class="{ 'active': fileList[0].showCustomRange || !!fileList[0].pageRange }" @click="fileList[0].showCustomRange = true;">
+                          <span x-text="fileList[0].pageRange ? `Pages: ${fileList[0].pageRange}` : 'Custom Range'"></span>
+                        </button>
+                      </div>
+                      <div x-show="fileList[0].showCustomRange || !!fileList[0].pageRange" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
+                        <input type="text" x-model="fileList[0].pageRange" @input="recalculateDocPages(fileList[0])" placeholder="e.g. 1-3, 5, 8" class="modern-input" style="font-size:13px;padding:8px 10px;" />
+                        <div style="font-size:11px;color:var(--text-tertiary);">
+                          Printing <strong style="color:var(--text-primary);" x-text="fileList[0].activePages || fileList[0].pageCount"></strong> page(s)
+                        </div>
+                      </div>
                     </div>
-                    <div x-show="fileList[0].showCustomRange || !!fileList[0].pageRange" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
-                      <input type="text" x-model="fileList[0].pageRange" @input="recalculateDocPages(fileList[0])" placeholder="e.g. 1-3, 5, 8" class="modern-input" style="font-size:13px;padding:8px 10px;" />
-                      <div style="font-size:11px;color:var(--text-tertiary);">
-                        Printing <strong style="color:var(--text-primary);" x-text="fileList[0].activePages || fileList[0].pageCount"></strong> page(s)
+
+                    <div class="field-row" x-show="shopInfo.printOptions?.allow2on1 !== false && (fileList[0].activePages || fileList[0].pageCount) >= 2">
+                      <div class="field-label">PDF Pages per Sheet</div>
+                      <div class="segmented-tabs">
+                        <button type="button" class="segmented-tab" :class="{ 'active': (fileList[0].pagesPerSheet || 1) === 1 }" @click="setDocPagesPerSheet(fileList[0], 1)">
+                          <span>1 Full Page / Sheet</span>
+                        </button>
+                        <button type="button" class="segmented-tab" :class="{ 'active': (fileList[0].pagesPerSheet || 1) === 2 }" @click="setDocPagesPerSheet(fileList[0], 2)">
+                          <span>2 Pages on 1 Sheet</span>
+                        </button>
+                      </div>
+                      <div class="direction-hint" x-show="(fileList[0].pagesPerSheet || 1) === 2">
+                        Combines pairs of pages from this PDF onto 1 sheet (ideal for notes &amp; study material; text prints slightly smaller).
                       </div>
                     </div>
                   </div>
                 </template>
               </div>
 
-              <!-- MODE B: Customize Each File (Bulk Mode with Visual Thumbnails) -->
-              <div x-show="fileList.length > 1 && bulkCustomizeMode" style="display:flex;flex-direction:column;gap:10px;">
-                <template x-for="(f, idx) in fileList" :key="'s2_' + f.id">
-                  <div class="bulk-doc-option-card">
-                    <div style="display:flex;align-items:center;gap:10px;justify-content:space-between;">
-                      <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-                        <template x-if="f.previewUrl || f.thumbDataUrl">
-                          <img :src="f.previewUrl || f.thumbDataUrl" class="mini-doc-thumb" alt="preview" @click="openViewer(f)" title="Tap to preview full photo">
-                        </template>
-                        <template x-if="!(f.previewUrl || f.thumbDataUrl)">
-                          <div class="mini-doc-placeholder">
-                            <span>PDF</span>
-                            <span style="font-size:8px;font-weight:700;opacity:0.8;" x-text="(f.activePages || f.pageCount) + 'p'"></span>
-                          </div>
-                        </template>
-                        <div style="min-width:0;flex:1;">
-                          <div style="font-size:12.5px;font-weight:700;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" x-text="f.name"></div>
-                          <div style="font-size:11px;color:var(--text-tertiary);display:flex;align-items:center;gap:6px;margin-top:2px;">
-                            <span x-text="`${f.activePages || f.pageCount} ${(f.activePages || f.pageCount) === 1 ? 'page' : 'pages'}`"></span>
-                            <template x-if="f.previewUrl || f.thumbDataUrl">
-                              <button type="button" @click="openViewer(f)" style="background:none;border:none;color:var(--brand-blue);font-size:11px;font-weight:700;cursor:pointer;padding:0;text-decoration:underline;">Preview</button>
-                            </template>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                      <!-- Color Choice -->
-                      <div class="segmented-tabs" style="flex:1;min-width:150px;">
-                        <button type="button" class="segmented-tab" style="padding:6px 8px;font-size:11.5px;" :class="{ 'active': (f.colorMode || colorMode) !== 'color' }" @click="setDocColor(f, 'monochrome')">
-                          <span>B&amp;W</span>
-                        </button>
-                        <button type="button" class="segmented-tab" style="padding:6px 8px;font-size:11.5px;" :class="{ 'active': (f.colorMode || colorMode) === 'color' }" @click="setDocColor(f, 'color')">
-                          <span>Color</span>
-                        </button>
-                      </div>
-
-                      <!-- Copies Stepper -->
-                      <div class="mini-stepper">
-                        <button type="button" class="mini-step-btn" @click="decrementDocCopies(f)" title="Decrease">-</button>
-                        <span class="mini-step-val" x-text="`${f.copies || 1} ${(f.copies || 1) === 1 ? 'copy' : 'copies'}`"></span>
-                        <button type="button" class="mini-step-btn" @click="incrementDocCopies(f)" title="Increase">+</button>
-                      </div>
-                    </div>
-
-                    <!-- Per-File Page Range (ONLY if PDF > 1 page) -->
-                    <template x-if="f.docType === 'pdf' && f.pageCount > 1">
-                      <div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px dashed var(--border-subtle);">
-                        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                          <span style="font-size:11px;font-weight:600;color:var(--text-secondary);">Pages (<span x-text="f.pageCount"></span> total)</span>
-                          <button type="button" class="doc-pill-btn" :class="{ 'active': f.showCustomRange || !!f.pageRange }" @click="f.showCustomRange = !f.showCustomRange">
-                            <span x-text="f.pageRange ? `Range: ${f.pageRange}` : 'All Pages'"></span>
-                          </button>
-                        </div>
-                        <div x-show="f.showCustomRange || !!f.pageRange" style="display:flex;gap:6px;align-items:center;">
-                          <input type="text" x-model="f.pageRange" @input="recalculateDocPages(f)" placeholder="e.g. 1-3, 5" class="modern-input" style="font-size:12px;padding:5px 8px;flex:1;" />
-                          <button type="button" class="crop-btn cancel" style="padding:5px 8px;font-size:11px;" @click="f.pageRange = ''; recalculateDocPages(f); f.showCustomRange = false;">All</button>
-                        </div>
-                      </div>
-                    </template>
-                  </div>
-                </template>
-              </div>
-
-              <!-- Optional Toggle for 1-Page Files (keeps Both Sides / 2-on-1 reachable without clutter) -->
-              <div x-show="!canUseMultiPageLayout" style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <span style="font-size:11.5px;color:var(--text-secondary);">
-                  Layout: <strong>1 full page per A4 sheet</strong>
-                </span>
-                <button type="button" class="doc-pill-btn" @click="showSingleLayoutAdvanced = !showSingleLayoutAdvanced">
-                  <span x-text="showSingleLayoutAdvanced ? 'Hide Layout' : 'Both Sides / 2-on-1'"></span>
-                </button>
-              </div>
-
-              <!-- Sides & 2-on-1 Options (Auto-shown for 2+ pages/files, or expandable with clear guidance) -->
-              <template x-if="canUseMultiPageLayout || showSingleLayoutAdvanced">
-                <div style="display:flex;flex-direction:column;gap:14px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);">
-                  <!-- Safety notice if 1 single page -->
-                  <div x-show="!canUseMultiPageLayout" class="direction-hint warn">
-                    You currently have <strong>1 page</strong>. Both Sides and 2-on-1 only combine pages when printing <strong>2 or more pages/photos</strong>.
-                  </div>
-
-                  <!-- Duplex -->
+              <!-- Print on Both Sides (Only shown when 2+ total pages exist) -->
+              <template x-if="canUseMultiPageLayout && !mergeSelectMode">
+                <div style="display:flex;flex-direction:column;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);">
                   <div class="field-row" x-show="shopInfo.printOptions?.allowSimplex !== false || shopInfo.printOptions?.allowDuplexLong">
                     <div class="field-label">Print on Both Sides?</div>
                     <div class="segmented-tabs">
@@ -1697,30 +1747,10 @@
                       </button>
                     </div>
                     <div class="direction-hint" x-show="duplexMode === 'duplexlong'">
-                      Prints <strong>front &amp; back</strong> on the same sheet. Great for notes &amp; study PDFs — keep <strong>Single Side</strong> for forms, certificates, or separate photos.
+                      Prints <strong>front &amp; back</strong> on the same sheet. Keep <strong>Single Side</strong> for forms, certificates, or separate photos.
                     </div>
                   </div>
 
-                  <!-- Page Layout: 1 per sheet vs 2 on 1 -->
-                  <div class="field-row" x-show="shopInfo.printOptions?.allow2on1 !== false">
-                    <div class="field-label">Page Layout (Paper Saver)</div>
-                    <div class="segmented-tabs">
-                      <button type="button" class="segmented-tab" :class="{ 'active': pagesPerSheet === 1 }" @click="pagesPerSheet = 1">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="4" width="14" height="16" rx="2"/></svg>
-                        <span>1 Per Sheet</span>
-                      </button>
-                      <button type="button" class="segmented-tab" :class="{ 'active': pagesPerSheet === 2 }" @click="pagesPerSheet = 2">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="7" height="16" rx="1"/><rect x="13" y="4" width="7" height="16" rx="1"/></svg>
-                        <span>2 on 1 (Eco)</span>
-                        <span class="rate-pill">Save Paper</span>
-                      </button>
-                    </div>
-                    <div class="direction-hint" x-show="pagesPerSheet === 2">
-                      Places <strong>2 pages or photos side-by-side</strong> on 1 A4 sheet. Cuts sheet count in half (text appears smaller).
-                    </div>
-                  </div>
-
-                  <!-- Live Sheet Result Preview (Mistake Prevention) -->
                   <div class="result-preview-chip">
                     <span>Expected Paper Output</span>
                     <span x-text="`${totalActivePages} pg → ${totalSheets} A4 ${totalSheets === 1 ? 'sheet' : 'sheets'}`"></span>
@@ -1747,7 +1777,7 @@
                   <span>Your Name (for counter pickup)</span>
                   <span x-show="shopInfo.requireCustomerName" style="color:var(--danger-red);">*</span>
                 </div>
-                <input type="text" x-model="customerName" placeholder="Enter your name" class="modern-input" />
+                <input type="text" x-model="customerName" @input="saveCustomerName(customerName)" placeholder="Enter your name" class="modern-input" />
                 <div style="font-size:11px;color:var(--text-tertiary);margin-top:5px;" x-text="shopInfo.requireCustomerName ? 'Required by this store to identify your prints.' : 'Optional - helps the counter call your name faster.'"></div>
               </div>
             </section>
@@ -1787,9 +1817,9 @@
               </div>
 
               <div style="padding-top:8px;border-top:1px dashed var(--border-subtle);display:flex;flex-direction:column;gap:4px;">
-                <div class="summary-row" x-show="effectiveDuplexMode === 'duplexlong' || effectivePagesPerSheet === 2 || canUseMultiPageLayout">
+                <div class="summary-row" x-show="effectiveDuplexMode === 'duplexlong' || hasPerFile2on1 || canUseMultiPageLayout">
                   <span class="summary-label">Sides &amp; Layout</span>
-                  <span class="summary-val" x-text="`${effectiveDuplexMode === 'duplexlong' ? 'Both Sides' : 'Single Side'} · ${effectivePagesPerSheet === 2 ? '2 on 1 Eco' : '1 Per Sheet'}`"></span>
+                  <span class="summary-val" x-text="`${effectiveDuplexMode === 'duplexlong' ? 'Both Sides' : 'Single Side'} · ${hasPerFile2on1 ? (fileList.every(f => (f.pagesPerSheet || 1) === 2) ? '2 on 1' : 'Per-file layout') : '1 Per Sheet'}`"></span>
                 </div>
                 <div class="summary-row">
                   <span class="summary-label">Total Payable</span>
@@ -2073,6 +2103,9 @@
         slideDir: 'next',
         bulkCustomizeMode: false,
         showSingleLayoutAdvanced: false,
+        mergeSelectMode: false,
+        mergePairIds: [],
+        mergeArrangement: 'top-bottom',
         _docSeq: 0,
         shopSlug: (window.location.pathname.split('/shop/')[1] || 'default').replace(/^\/+|\/+$/g, '').split('?')[0].trim().toLowerCase() || 'default',
         shopInfo: {
@@ -2186,6 +2219,52 @@
 
           // Restore Draft Session if available in localStorage
           this.restoreDraftSession();
+
+          // Restore remembered basic customer name (browser localStorage or Android app bridge)
+          try {
+            const bridgeName = (window.AndroidPrintBridge && typeof window.AndroidPrintBridge.getCustomerName === 'function')
+              ? String(window.AndroidPrintBridge.getCustomerName() || '').trim()
+              : '';
+            const savedName = localStorage.getItem('qrd_customer_name') || '';
+            if (!this.customerName && (bridgeName || savedName)) {
+              this.customerName = bridgeName || savedName;
+            }
+          } catch (_) {}
+
+          // Expose Android bridge hooks for incoming Share-to-Print documents
+          window.__qrdApp = this;
+          window.__androidReceiveSharedFiles = (payload) => this.handleAndroidSharedFiles(payload);
+          try {
+            if (window.AndroidPrintBridge) {
+              if (typeof window.AndroidPrintBridge.popNextPendingFileJson === 'function') {
+                const batch = [];
+                let itemJson;
+                while ((itemJson = window.AndroidPrintBridge.popNextPendingFileJson())) {
+                  try { batch.push(JSON.parse(itemJson)); } catch (_) {}
+                }
+                if (batch.length) await this.handleAndroidSharedFiles(batch);
+              } else if (typeof window.AndroidPrintBridge.consumePendingFilesJson === 'function') {
+                const raw = window.AndroidPrintBridge.consumePendingFilesJson();
+                if (raw && raw !== '[]') {
+                  await this.handleAndroidSharedFiles(raw);
+                }
+              }
+            }
+          } catch (e) {
+            console.warn('Android bridge consume error:', e);
+          }
+        },
+
+        saveCustomerName(val) {
+          try {
+            const trimmed = String(val || '').trim();
+            if (trimmed) {
+              localStorage.setItem('qrd_customer_name', trimmed);
+              if (window.AndroidPrintBridge && typeof window.AndroidPrintBridge.setCustomerName === 'function') {
+                window.AndroidPrintBridge.setCustomerName(trimmed);
+              }
+            }
+          } catch (_) {}
         },
 
         nextDocId() {
@@ -2207,11 +2286,18 @@
         },
 
         get effectiveDuplexMode() {
-          return (this.canUseMultiPageLayout || this.showSingleLayoutAdvanced) ? this.duplexMode : 'simplex';
+          return this.canUseMultiPageLayout ? this.duplexMode : 'simplex';
+        },
+
+        get hasPerFile2on1() {
+          return this.fileList.some(f => Number(f.pagesPerSheet) === 2);
         },
 
         get effectivePagesPerSheet() {
-          return (this.canUseMultiPageLayout || this.showSingleLayoutAdvanced) ? (this.pagesPerSheet || 1) : 1;
+          if (this.fileList.length === 1) {
+            return Number(this.fileList[0].pagesPerSheet) === 2 ? 2 : 1;
+          }
+          return this.hasPerFile2on1 ? 2 : 1;
         },
 
         goToStep(targetStep) {
@@ -2222,18 +2308,20 @@
             return;
           }
           this.errorMessage = '';
+          this.mergeSelectMode = false;
+          this.mergePairIds = [];
           this.slideDir = targetStep > this.step ? 'next' : 'prev';
           if (targetStep === 2) {
             this.showSingleLayoutAdvanced = false;
             if (!this.canUseMultiPageLayout) {
               this.duplexMode = 'simplex';
-              this.pagesPerSheet = 1;
             }
-            if (this.fileList.length > 1 && (this.hasMixedColors || this.hasMixedCopies)) {
+            if (this.fileList.length > 1 && (this.hasMixedColors || this.hasMixedCopies || this.hasPerFile2on1)) {
               this.bulkCustomizeMode = true;
             }
           }
           if (targetStep === 3) {
+            this.saveCustomerName(this.customerName);
             this.persistDraftSession();
           }
           this.step = targetStep;
@@ -2261,31 +2349,39 @@
           this.persistDraftSession();
         },
 
+        setDocPagesPerSheet(f, count) {
+          f.pagesPerSheet = Number(count) === 2 ? 2 : 1;
+          this.updatePageCounts();
+          this.persistDraftSession();
+        },
+
+        toggleDoc2on1(f) {
+          this.setDocPagesPerSheet(f, Number(f.pagesPerSheet) === 2 ? 1 : 2);
+        },
+
         get totalSheets() {
-          const effLayout = this.effectivePagesPerSheet;
           const effDuplex = this.effectiveDuplexMode;
           if (!this.fileList.length) {
-            const effectivePages = effLayout === 2 ? Math.max(1, Math.ceil(this.activePrintPages / 2)) : this.activePrintPages;
-            const raw = effectivePages * this.copies;
+            const raw = this.activePrintPages * this.copies;
             return effDuplex === 'duplexlong' ? Math.ceil(raw / 2) : raw;
           }
-          // Count total physical page items across uploaded files (each multiplied by its copies)
-          let totalRawItems = 0;
+          // Count total physical page items across uploaded files honoring per-file 2-on-1 & copies
+          let totalLaidOutPages = 0;
           for (const f of this.fileList) {
             const pages = f.activePages || f.pageCount || 1;
+            const docLayout = Number(f.pagesPerSheet) === 2 ? 2 : 1;
+            const sheetsPerCopy = docLayout === 2 ? Math.max(1, Math.ceil(pages / 2)) : pages;
             const docCopies = f.copies || this.copies || 1;
-            totalRawItems += pages * docCopies;
+            totalLaidOutPages += sheetsPerCopy * docCopies;
           }
-          const laidOut = effLayout === 2 ? Math.max(1, Math.ceil(totalRawItems / 2)) : totalRawItems;
-          return effDuplex === 'duplexlong' ? Math.max(1, Math.ceil(laidOut / 2)) : Math.max(1, laidOut);
+          return effDuplex === 'duplexlong' ? Math.max(1, Math.ceil(totalLaidOutPages / 2)) : Math.max(1, totalLaidOutPages);
         },
 
         get totalPriceRupees() {
-          const effLayout = this.effectivePagesPerSheet;
           const effDuplex = this.effectiveDuplexMode;
           if (!this.fileList.length) {
             const rate = this.colorMode === 'color' ? (this.shopInfo.pricing?.colorRate || 10) : (this.shopInfo.pricing?.bwRate || 2);
-            const rawPages = effLayout === 2 ? Math.max(1, Math.ceil(this.activePrintPages / 2)) : this.activePrintPages;
+            const rawPages = this.activePrintPages;
             let discount = 0;
             if (effDuplex === 'duplexlong') {
               const discPages = Math.floor(rawPages / 2);
@@ -2299,7 +2395,8 @@
             const fileColor = (f.colorMode && f.colorMode !== 'default') ? f.colorMode : this.colorMode;
             const rate = fileColor === 'color' ? (this.shopInfo.pricing?.colorRate || 10) : (this.shopInfo.pricing?.bwRate || 2);
             const pages = f.activePages || f.pageCount || 1;
-            const effPages = effLayout === 2 ? Math.max(1, Math.ceil(pages / 2)) : pages;
+            const docLayout = Number(f.pagesPerSheet) === 2 ? 2 : 1;
+            const effPages = docLayout === 2 ? Math.max(1, Math.ceil(pages / 2)) : pages;
             let discount = 0;
             if (effDuplex === 'duplexlong') {
               const discPages = Math.floor(effPages / 2);
@@ -2433,6 +2530,8 @@
             showCustomRange: false,
             copies: params.copies || this.copies || 1,
             colorMode: params.colorMode || (docType === 'photo' ? 'color' : (this.colorMode || 'monochrome')),
+            pagesPerSheet: Number(params.pagesPerSheet) === 2 ? 2 : 1,
+            mergedBackup: params.mergedBackup || null,
             status: params.status || 'pending',
             progress: params.progress || 0,
             loadedBytes: 0,
@@ -3444,6 +3543,7 @@
                 pageRange: f.pageRange || '',
                 copies: f.copies || 1,
                 colorMode: f.colorMode || this.colorMode,
+                pagesPerSheet: f.pagesPerSheet || 1,
                 docType: f.docType || ((f.name || '').toLowerCase().endsWith('.pdf') ? 'pdf' : 'photo'),
                 thumbDataUrl: f.thumbDataUrl || null,
                 uploadedMeta: f.uploadedMeta
@@ -3490,6 +3590,7 @@
                   pageRange: f.pageRange || '',
                   copies: f.copies || draft.copies || 1,
                   colorMode: f.colorMode || draft.colorMode || 'monochrome',
+                  pagesPerSheet: f.pagesPerSheet || 1,
                   docType: inferredType,
                   thumbDataUrl: f.thumbDataUrl || null,
                   status: 'done',
@@ -3521,6 +3622,325 @@
         clearDraftSession() {
           this.clearDraftStorage();
           this.resetToUpload();
+        },
+
+        toggleMergeCandidate(docId) {
+          if (!docId) return;
+          const idx = this.mergePairIds.indexOf(docId);
+          if (idx !== -1) {
+            this.mergePairIds.splice(idx, 1);
+            return;
+          }
+          if (this.mergePairIds.length >= 2) {
+            this.mergePairIds.shift();
+          }
+          this.mergePairIds.push(docId);
+        },
+
+        cancelMergeSelect() {
+          this.mergeSelectMode = false;
+          this.mergePairIds = [];
+        },
+
+        async _getDocArrayBuffer(item) {
+          if (item && item.file instanceof Blob && item.file.size > 0) {
+            return await item.file.arrayBuffer();
+          }
+          if (item && item.uploadedMeta && item.uploadedMeta.fileKey) {
+            const res = await fetch(`/api/uploads/${encodeURIComponent(item.uploadedMeta.fileKey)}`);
+            if (!res.ok) throw new Error('Could not fetch document for merge');
+            return await res.arrayBuffer();
+          }
+          throw new Error('Document data unavailable. Please wait for upload or re-add the file.');
+        },
+
+        _parseRangeIndices(rangeStr, totalPages) {
+          if (!rangeStr || !String(rangeStr).trim()) {
+            return Array.from({ length: totalPages }, (_, i) => i);
+          }
+          const indices = [];
+          const seen = new Set();
+          for (const part of String(rangeStr).split(',')) {
+            const trimmed = part.trim();
+            if (!trimmed) continue;
+            if (trimmed.includes('-')) {
+              let [s, e] = trimmed.split('-').map(n => parseInt(n.trim(), 10));
+              if (!isNaN(s) && !isNaN(e)) {
+                if (s > e) { const t = s; s = e; e = t; }
+                s = Math.max(1, Math.min(s, totalPages));
+                e = Math.max(1, Math.min(e, totalPages));
+                for (let p = s; p <= e; p++) {
+                  if (!seen.has(p - 1)) { seen.add(p - 1); indices.push(p - 1); }
+                }
+              }
+            } else {
+              const p = parseInt(trimmed, 10);
+              if (!isNaN(p) && p >= 1 && p <= totalPages && !seen.has(p - 1)) {
+                seen.add(p - 1); indices.push(p - 1);
+              }
+            }
+          }
+          return indices.length ? indices : Array.from({ length: totalPages }, (_, i) => i);
+        },
+
+        async mergeSelectedPair() {
+          if (this.mergePairIds.length !== 2) return;
+          const idxA = this.fileList.findIndex(f => f.id === this.mergePairIds[0]);
+          const idxB = this.fileList.findIndex(f => f.id === this.mergePairIds[1]);
+          if (idxA === -1 || idxB === -1) {
+            this.cancelMergeSelect();
+            return;
+          }
+          const itemA = this.fileList[idxA];
+          const itemB = this.fileList[idxB];
+          const isLandscape = this.mergeArrangement === 'side-by-side';
+
+          this.loading = true;
+          this.loadingText = 'Combining 2 documents onto 1 A4 sheet...';
+          this.errorMessage = '';
+
+          try {
+            const [bufA, bufB] = await Promise.all([
+              this._getDocArrayBuffer(itemA),
+              this._getDocArrayBuffer(itemB)
+            ]);
+            const bothImages = itemA.docType !== 'pdf' && itemB.docType !== 'pdf';
+            const cleanBase = (name) => String(name || 'doc').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 14);
+            const combinedBase = `Merged_2on1_${cleanBase(itemA.name)}_${cleanBase(itemB.name)}`;
+            const insertAt = Math.min(idxA, idxB);
+
+            let newEntry;
+            const mergedColor = (itemA.colorMode === 'color' || itemB.colorMode === 'color') ? 'color' : (itemA.colorMode || this.colorMode || 'monochrome');
+            const backup = {
+              itemA: { ...itemA, xhr: null },
+              itemB: { ...itemB, xhr: null }
+            };
+
+            if (bothImages) {
+              const loadImageFromBuf = (buf, type) => new Promise((resolve, reject) => {
+                const blob = new Blob([buf], { type: type || 'image/jpeg' });
+                const url = URL.createObjectURL(blob);
+                const img = new Image();
+                img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+                img.onerror = (err) => { URL.revokeObjectURL(url); reject(err); };
+                img.src = url;
+              });
+              const [img1, img2] = await Promise.all([
+                loadImageFromBuf(bufA, itemA.file?.type || itemA.uploadedMeta?.mimeType),
+                loadImageFromBuf(bufB, itemB.file?.type || itemB.uploadedMeta?.mimeType)
+              ]);
+
+              const canvas = document.createElement('canvas');
+              canvas.width = isLandscape ? 2338 : 1654;
+              canvas.height = isLandscape ? 1654 : 2338;
+              const ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+              const margin = 56;
+              const drawFitted = (img, bx, by, bw, bh) => {
+                const scale = Math.min(bw / img.width, bh / img.height);
+                const dw = Math.round(img.width * scale);
+                const dh = Math.round(img.height * scale);
+                const dx = Math.round(bx + (bw - dw) / 2);
+                const dy = Math.round(by + (bh - dh) / 2);
+                ctx.drawImage(img, dx, dy, dw, dh);
+                ctx.strokeStyle = '#e2e8f0';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(dx, dy, dw, dh);
+              };
+
+              if (isLandscape) {
+                const slotW = (canvas.width - margin * 3) / 2;
+                const slotH = canvas.height - margin * 2;
+                drawFitted(img1, margin, margin, slotW, slotH);
+                drawFitted(img2, margin * 2 + slotW, margin, slotW, slotH);
+              } else {
+                const slotW = canvas.width - margin * 2;
+                const slotH = (canvas.height - margin * 3) / 2;
+                drawFitted(img1, margin, margin, slotW, slotH);
+                drawFitted(img2, margin, margin * 2 + slotH, slotW, slotH);
+              }
+
+              const mergedBlob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.90));
+              const mergedFile = new File([mergedBlob], `${combinedBase}.jpg`, { type: 'image/jpeg' });
+              const id = this.nextDocId();
+              const previewUrl = URL.createObjectURL(mergedBlob);
+              newEntry = this.createDocEntry({
+                id,
+                file: mergedFile,
+                name: mergedFile.name,
+                size: mergedFile.size,
+                pageCount: 1,
+                activePages: 1,
+                copies: Math.max(itemA.copies || 1, itemB.copies || 1),
+                colorMode: mergedColor,
+                docType: 'photo',
+                previewUrl,
+                mergedBackup: backup
+              });
+              this.createTinyThumb(mergedBlob, id);
+            } else {
+              if (!window.PDFLib || !window.PDFLib.PDFDocument) {
+                throw new Error('PDF merge library still loading. Please try again.');
+              }
+              const outPdf = await window.PDFLib.PDFDocument.create();
+              const toEmbedSlots = async (item, buf) => {
+                const slots = [];
+                if (item.docType === 'pdf') {
+                  const src = await window.PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+                  const indices = this._parseRangeIndices(item.pageRange, src.getPageCount());
+                  const embedded = await outPdf.embedPdf(src, indices);
+                  for (const ep of embedded) {
+                    slots.push({ type: 'pdf', ref: ep, width: ep.width, height: ep.height });
+                  }
+                } else {
+                  const blob = new Blob([buf], { type: item.file?.type || item.uploadedMeta?.mimeType || 'image/jpeg' });
+                  const url = URL.createObjectURL(blob);
+                  const img = await new Promise((resolve, reject) => {
+                    const im = new Image();
+                    im.onload = () => { URL.revokeObjectURL(url); resolve(im); };
+                    im.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+                    im.src = url;
+                  });
+                  const c = document.createElement('canvas');
+                  const maxD = 2200;
+                  const s = Math.min(1, maxD / Math.max(img.width, img.height));
+                  c.width = Math.max(1, Math.round(img.width * s));
+                  c.height = Math.max(1, Math.round(img.height * s));
+                  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                  const jpgBlob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.90));
+                  const jpgBytes = await jpgBlob.arrayBuffer();
+                  const emb = await outPdf.embedJpg(jpgBytes);
+                  slots.push({ type: 'img', ref: emb, width: emb.width, height: emb.height });
+                }
+                return slots;
+              };
+
+              const [slotsA, slotsB] = await Promise.all([toEmbedSlots(itemA, bufA), toEmbedSlots(itemB, bufB)]);
+              const combined = [...slotsA, ...slotsB];
+              const A4_W = isLandscape ? 841.89 : 595.28;
+              const A4_H = isLandscape ? 595.28 : 841.89;
+              const m = 18;
+              const drawSlot = (page, slot, bx, by, bw, bh) => {
+                const sc = Math.min(bw / slot.width, bh / slot.height);
+                const dw = slot.width * sc;
+                const dh = slot.height * sc;
+                const dx = bx + (bw - dw) / 2;
+                const dy = by + (bh - dh) / 2;
+                if (slot.type === 'img') {
+                  page.drawImage(slot.ref, { x: dx, y: dy, width: dw, height: dh });
+                } else {
+                  page.drawPage(slot.ref, { x: dx, y: dy, width: dw, height: dh });
+                }
+              };
+
+              for (let i = 0; i < combined.length; i += 2) {
+                const page = outPdf.addPage([A4_W, A4_H]);
+                if (isLandscape) {
+                  const slotW = (A4_W - m * 3) / 2;
+                  const slotH = A4_H - m * 2;
+                  drawSlot(page, combined[i], m, m, slotW, slotH);
+                  if (combined[i + 1]) drawSlot(page, combined[i + 1], m * 2 + slotW, m, slotW, slotH);
+                } else {
+                  const slotW = A4_W - m * 2;
+                  const slotH = (A4_H - m * 3) / 2;
+                  drawSlot(page, combined[i], m, m * 2 + slotH, slotW, slotH);
+                  if (combined[i + 1]) drawSlot(page, combined[i + 1], m, m, slotW, slotH);
+                }
+              }
+
+              const pdfBytes = await outPdf.save();
+              const mergedFile = new File([pdfBytes], `${combinedBase}.pdf`, { type: 'application/pdf' });
+              const pageCount = outPdf.getPageCount();
+              const id = this.nextDocId();
+              newEntry = this.createDocEntry({
+                id,
+                file: mergedFile,
+                name: mergedFile.name,
+                size: mergedFile.size,
+                pageCount,
+                activePages: pageCount,
+                copies: Math.max(itemA.copies || 1, itemB.copies || 1),
+                colorMode: mergedColor,
+                docType: 'pdf',
+                mergedBackup: backup
+              });
+            }
+
+            // Replace both originals cleanly (keeping higher index removed first)
+            const hi = Math.max(idxA, idxB);
+            const lo = Math.min(idxA, idxB);
+            this.fileList.splice(hi, 1);
+            this.fileList.splice(lo, 1);
+            this.fileList.splice(insertAt, 0, newEntry);
+
+            this.cancelMergeSelect();
+            this.loading = false;
+            setTimeout(() => this.uploadSingleFile(newEntry.id), 10);
+            this.recomputeOverallProgress();
+            this.updatePageCounts();
+            this.persistDraftSession();
+          } catch (err) {
+            console.error('Selective merge error:', err);
+            this.loading = false;
+            this.errorMessage = 'Could not merge files: ' + (err.message || 'unknown error');
+          }
+        },
+
+        undoMergeDoc(docId) {
+          const idx = this.fileList.findIndex(f => f.id === docId);
+          if (idx === -1) return;
+          const merged = this.fileList[idx];
+          if (!merged.mergedBackup) return;
+          const { itemA, itemB } = merged.mergedBackup;
+          if (merged.xhr && merged.status === 'uploading') {
+            try { merged.xhr.abort(); } catch (_) {}
+          }
+          if (merged.previewUrl) {
+            try { URL.revokeObjectURL(merged.previewUrl); } catch (_) {}
+          }
+          this.fileList.splice(idx, 1, itemA, itemB);
+          this.recomputeOverallProgress();
+          this.updatePageCounts();
+          this.persistDraftSession();
+        },
+
+        async handleAndroidSharedFiles(payload) {
+          try {
+            const list = typeof payload === 'string' ? JSON.parse(payload) : payload;
+            if (!Array.isArray(list) || !list.length) return;
+            this.errorMessage = '';
+            for (const entry of list) {
+              if (!entry || !entry.base64) continue;
+              const binStr = atob(entry.base64);
+              const bytes = new Uint8Array(binStr.length);
+              for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+              const mime = entry.mimeType || (String(entry.name || '').toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+              const filename = entry.name || `shared_${Date.now()}${mime.includes('pdf') ? '.pdf' : '.jpg'}`;
+              const file = new File([bytes], filename, { type: mime });
+              if (this.fileList.some(x => x.name === file.name && x.size === file.size)) continue;
+              const id = this.nextDocId();
+              if (mime.includes('pdf') || filename.toLowerCase().endsWith('.pdf')) {
+                let pageCount = 1;
+                try { pageCount = await this.countPdfPagesClientSide(file); } catch (_) {}
+                this.fileList.push(this.createDocEntry({
+                  id, file, name: filename, size: file.size, pageCount, activePages: pageCount, docType: 'pdf'
+                }));
+              } else {
+                const previewUrl = URL.createObjectURL(file);
+                this.fileList.push(this.createDocEntry({
+                  id, file, name: filename, size: file.size, pageCount: 1, docType: 'photo', previewUrl, _originalFile: file
+                }));
+                this.createTinyThumb(file, id);
+              }
+              setTimeout(() => this.uploadSingleFile(id), 10);
+            }
+            this.recomputeOverallProgress();
+            this.updatePageCounts();
+          } catch (err) {
+            console.warn('Shared file import failed:', err);
+          }
         },
 
         // ── Smart 1-Click Aadhaar / Dual ID Card Merger ──
@@ -3650,7 +4070,8 @@
               pageCount: item.activePages || item.uploadedMeta.pageCount || item.pageCount || 1,
               pageRange: item.pageRange || undefined,
               copies: item.copies || this.copies || 1,
-              colorMode: (item.colorMode && item.colorMode !== 'default') ? item.colorMode : this.colorMode
+              colorMode: (item.colorMode && item.colorMode !== 'default') ? item.colorMode : this.colorMode,
+              pagesPerSheet: Number(item.pagesPerSheet) === 2 ? 2 : 1
             }));
 
           return {
@@ -3666,7 +4087,7 @@
                 duplexMode: this.effectiveDuplexMode,
                 paperSize: 'A4',
                 orientation: 'portrait',
-                pagesPerSheet: this.effectivePagesPerSheet,
+                pagesPerSheet: (this.fileList.length === 1 && Number(this.fileList[0]?.pagesPerSheet) === 2) ? 2 : 1,
                 stampPaperMode: this.stampPaperMode
               }
             }
@@ -3925,94 +4346,161 @@
           this.pollTimer = setInterval(checkStatus, 1000);
         },
 
-        downloadReceipt() {
-          const shopName = this.shopInfo?.name || 'QrPrintDesk';
-          const code = this.orderCode || '#----';
-          const date = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
-          const mode = this.hasMixedColors ? 'Mixed' : (this.colorMode === 'color' ? 'Color' : 'B&W');
-          const duplex = this.effectiveDuplexMode === 'duplexlong' ? 'Double-Sided' : 'Single-Sided';
-          const payMode = this.isPayAtCounterOrder ? 'Pay at Counter (Cash)' : 'Paid Online';
-          const amount = `Rs.${this.totalPriceRupees}`;
-          const fileRows = this.fileList.map(f =>
-            `<tr><td style="padding:4px 8px;">${f.name}</td><td style="padding:4px 8px;text-align:right;">${f.activePages || f.pageCount} pg × ${f.copies || this.copies || 1}</td></tr>`
-          ).join('');
+        async downloadReceipt() {
+          try {
+            const shopName = (this.shopInfo?.name || 'QrPrintDesk').replace(/[^\x20-\x7E]/g, '');
+            const code = (this.orderCode || '#----').replace(/[^\x20-\x7E]/g, '');
+            const cleanCode = code.replace('#', '') || 'ORDER';
+            const filename = `Receipt_${cleanCode}_${Date.now()}.pdf`;
+            const date = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).replace(/[^\x20-\x7E]/g, '');
+            const mode = this.hasMixedColors ? 'Mixed Color' : (this.colorMode === 'color' ? 'Full Color' : 'Black & White');
+            const duplex = this.effectiveDuplexMode === 'duplexlong' ? 'Both Sides' : 'Single Side';
+            const layoutLabel = this.hasPerFile2on1 ? '2-on-1 Selected' : '1 Page / Sheet';
+            const payMode = this.isPayAtCounterOrder ? 'Pay at Counter' : 'Paid Online';
+            let amount = `Rs. ${this.totalPriceRupees}`;
 
-          const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Receipt ${code}</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  body { background: #f8fafc; color: #0f172a; padding: 24px 16px; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
-  .receipt-card { background: #ffffff; width: 100%; max-width: 380px; border-radius: 16px; border: 1px solid #e2e8f0; padding: 24px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.06); }
-  .header { text-align: center; margin-bottom: 16px; border-bottom: 1px dashed #cbd5e1; padding-bottom: 16px; }
-  .shop-name { font-size: 20px; font-weight: 800; color: #0f172a; letter-spacing: -0.3px; margin-bottom: 4px; }
-  .badge-tag { display: inline-block; background: #e0f2fe; color: #0284c7; padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-  .pickup-box { background: #f8fafc; border: 1.5px dashed #3b82f6; border-radius: 12px; padding: 12px; text-align: center; margin-bottom: 16px; }
-  .pickup-label { font-size: 11px; text-transform: uppercase; font-weight: 700; color: #64748b; letter-spacing: 0.5px; }
-  .pickup-code { font-size: 28px; font-weight: 900; color: #2563eb; letter-spacing: 1px; margin-top: 2px; }
-  .info-list { display: flex; flex-direction: column; gap: 8px; font-size: 13px; margin-bottom: 16px; }
-  .info-row { display: flex; justify-content: space-between; align-items: center; }
-  .info-label { color: #64748b; font-weight: 500; }
-  .info-val { font-weight: 600; color: #1e293b; }
-  .table-box { border-top: 1px dashed #cbd5e1; border-bottom: 1px dashed #cbd5e1; padding: 12px 0; margin-bottom: 16px; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; padding: 4px 6px; }
-  td { padding: 6px; color: #334155; }
-  .total-row { display: flex; justify-content: space-between; align-items: center; font-size: 16px; font-weight: 800; color: #0f172a; margin-bottom: 20px; padding: 0 4px; }
-  .total-amount { font-size: 22px; color: #059669; }
-  .btn-print { width: 100%; background: #2563eb; color: #ffffff; border: none; border-radius: 10px; padding: 12px; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(37,99,235,0.25); }
-  .btn-print:hover { background: #1d4ed8; }
-  .footer-note { text-align: center; font-size: 11.5px; color: #94a3b8; margin-top: 18px; line-height: 1.4; }
-  @media print {
-    body { background: #fff; padding: 0; }
-    .receipt-card { border: none; box-shadow: none; max-width: 100%; padding: 0; }
-    .btn-print { display: none; }
-  }
-</style></head>
-<body>
-<div class="receipt-card">
-  <div class="header">
-    <div class="shop-name">${shopName}</div>
-    <span class="badge-tag">Cloud Print Receipt</span>
-  </div>
-  <div class="pickup-box">
-    <div class="pickup-label">Pickup Order Code</div>
-    <div class="pickup-code">${code}</div>
-  </div>
-  <div class="info-list">
-    <div class="info-row"><span class="info-label">Date & Time</span><span class="info-val">${date}</span></div>
-    <div class="info-row"><span class="info-label">Payment Status</span><span class="info-val" style="color:#059669;">${payMode}</span></div>
-    <div class="info-row"><span class="info-label">Print Setting</span><span class="info-val">${mode} &bull; ${duplex}</span></div>
-    <div class="info-row"><span class="info-label">Total Copies</span><span class="info-val">${this.copies}</span></div>
-    <div class="info-row"><span class="info-label">Page Layout</span><span class="info-val">${this.effectivePagesPerSheet === 2 ? '2-in-1 Eco' : 'Standard 1/Sheet'}</span></div>
-  </div>
-  <div class="table-box">
-    <table>
-      <thead>
-        <tr><th>Document Item</th><th style="text-align:right;">Pages</th></tr>
-      </thead>
-      <tbody>${fileRows}</tbody>
-    </table>
-  </div>
-  <div class="total-row">
-    <span>Grand Total Paid</span>
-    <span class="total-amount">${amount}</span>
-  </div>
-  <button onclick="window.print()" class="btn-print">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-    <span>Print / Save as PDF</span>
-  </button>
-  <div class="footer-note">Thank you for printing with ${shopName}!<br>Keep this receipt or pickup code ready at the counter.</div>
-</div>
-</body></html>`;
+            let items = (this.fileList || []).map(f => ({
+              name: f.name || 'Document',
+              pages: f.activePages || f.pageCount || 1,
+              copies: f.copies || this.copies || 1,
+              color: (f.colorMode || this.colorMode) === 'color' ? 'Color' : 'B&W'
+            }));
 
-          const blob = new Blob([html], { type: 'text/html' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `Receipt_${code.replace('#', '')}_${Date.now()}.html`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(() => URL.revokeObjectURL(url), 5000);
+            // Fallback to server order record if customer refreshed after PayU redirect
+            if ((!items.length || amount === 'Rs. 0.00') && this.orderId) {
+              try {
+                const res = await fetch(`/api/orders/${this.orderId}`);
+                if (res.ok) {
+                  const data = await res.json();
+                  if (data.amountRupees) amount = `Rs. ${data.amountRupees}`;
+                  if (Array.isArray(data.files) && data.files.length) {
+                    items = data.files.map(f => ({
+                      name: f.originalFilename || 'Document',
+                      pages: f.pageCount || 1,
+                      copies: data.copies || 1,
+                      color: mode
+                    }));
+                  }
+                }
+              } catch (_) {}
+            }
+
+            if (!window.PDFLib || !window.PDFLib.PDFDocument) {
+              throw new Error('PDF generator library unavailable');
+            }
+
+            const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
+            const pdfDoc = await PDFDocument.create();
+            const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+            const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+            // Clean A5 Receipt Page (420 x 595 pt — dynamically extends if many items)
+            const extraHeight = Math.max(0, items.length - 4) * 26;
+            const W = 420;
+            const H = 595 + extraHeight;
+            const page = pdfDoc.addPage([W, H]);
+
+            const cDark = rgb(0.06, 0.09, 0.16);
+            const cBlue = rgb(0.15, 0.39, 0.92);
+            const cMuted = rgb(0.39, 0.45, 0.55);
+            const cGreen = rgb(0.02, 0.59, 0.41);
+            const cLine = rgb(0.88, 0.91, 0.94);
+            const cSoftBlue = rgb(0.94, 0.96, 1.0);
+
+            const ascii = (s) => String(s || '').replace(/[^\x20-\x7E]/g, '?');
+            const drawRight = (txt, y, size, font, color) => {
+              const clean = ascii(txt);
+              const w = font.widthOfTextAtSize(clean, size);
+              page.drawText(clean, { x: W - 28 - w, y, size, font, color });
+            };
+
+            // Top Dark Header Banner
+            page.drawRectangle({ x: 0, y: H - 84, width: W, height: 84, color: cDark });
+            page.drawText(ascii(shopName), { x: 28, y: H - 40, size: 17, font: fontBold, color: rgb(1, 1, 1) });
+            page.drawText('PRINT ORDER RECEIPT', { x: 28, y: H - 62, size: 9.5, font: fontBold, color: rgb(0.58, 0.77, 1.0) });
+
+            // Pickup Code Box
+            let curY = H - 156;
+            page.drawRectangle({ x: 28, y: curY, width: W - 56, height: 54, color: cSoftBlue, borderColor: cBlue, borderWidth: 1.2 });
+            page.drawText('PICKUP CODE', { x: 42, y: curY + 32, size: 8.5, font: fontBold, color: cBlue });
+            page.drawText(ascii(code), { x: 42, y: curY + 11, size: 22, font: fontBold, color: cDark });
+            drawRight(payMode.toUpperCase(), curY + 21, 9.5, fontBold, cGreen);
+
+            // Order Metadata Rows
+            curY -= 26;
+            const metaRows = [
+              ['Date & Time', date],
+              ...(this.customerName ? [['Customer', this.customerName.trim()]] : []),
+              ['Print Setting', `${mode} | ${duplex}`],
+              ['Layout', layoutLabel]
+            ];
+            for (const [lbl, val] of metaRows) {
+              page.drawText(ascii(lbl), { x: 28, y: curY, size: 10, font: fontReg, color: cMuted });
+              drawRight(val, curY, 10, fontBold, cDark);
+              curY -= 20;
+            }
+
+            // Table Header
+            curY -= 4;
+            page.drawLine({ start: { x: 28, y: curY }, end: { x: W - 28, y: curY }, thickness: 1, color: cLine });
+            curY -= 18;
+            page.drawText('DOCUMENT', { x: 28, y: curY, size: 8.5, font: fontBold, color: cMuted });
+            drawRight('PAGES & COPIES', curY, 8.5, fontBold, cMuted);
+            curY -= 10;
+            page.drawLine({ start: { x: 28, y: curY }, end: { x: W - 28, y: curY }, thickness: 0.8, color: cLine });
+            curY -= 18;
+
+            // Document Line Items
+            for (const it of items) {
+              let nm = ascii(it.name);
+              while (nm.length > 8 && fontBold.widthOfTextAtSize(nm, 10) > 225) {
+                nm = nm.slice(0, -4) + '...';
+              }
+              page.drawText(nm, { x: 28, y: curY, size: 10, font: fontBold, color: cDark });
+              drawRight(`${it.color} | ${it.pages} pg x ${it.copies}`, curY, 9.5, fontReg, cMuted);
+              curY -= 22;
+            }
+
+            // Total Banner
+            curY -= 4;
+            page.drawLine({ start: { x: 28, y: curY }, end: { x: W - 28, y: curY }, thickness: 1.2, color: cDark });
+            curY -= 26;
+            page.drawText('Total Amount', { x: 28, y: curY, size: 12.5, font: fontBold, color: cDark });
+            drawRight(amount, curY, 16, fontBold, cGreen);
+
+            // Footer
+            curY -= 38;
+            page.drawText(`Thank you for printing with ${ascii(shopName)}!`, { x: 28, y: curY, size: 9, font: fontReg, color: cMuted });
+            page.drawText('Show your pickup code at the counter to collect your prints.', { x: 28, y: curY - 14, size: 8.5, font: fontReg, color: cMuted });
+
+            const pdfBytes = await pdfDoc.save();
+
+            // Inside Android App -> Native bridge saves real PDF to device Downloads folder
+            if (window.AndroidPrintBridge && typeof window.AndroidPrintBridge.savePdfReceipt === 'function') {
+              let bin = '';
+              const chunkSize = 8192;
+              for (let i = 0; i < pdfBytes.length; i += chunkSize) {
+                bin += String.fromCharCode.apply(null, pdfBytes.subarray(i, i + chunkSize));
+              }
+              const b64 = btoa(bin);
+              window.AndroidPrintBridge.savePdfReceipt(filename, b64);
+              return;
+            }
+
+            // Standard Desktop / Mobile Browser -> Direct .pdf Download
+            const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+          } catch (err) {
+            console.error('PDF receipt generation error:', err);
+            this.errorMessage = 'Could not generate PDF receipt: ' + (err.message || 'error');
+          }
         },
 
         resetToUpload() {
