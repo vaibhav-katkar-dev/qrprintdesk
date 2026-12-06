@@ -60,6 +60,18 @@ export interface EasySplitConfig {
   updatedAt?: Date;
 }
 
+export interface BillingHistoryEntry {
+  id: string;
+  date: Date;
+  plan: 'FREE' | 'STARTER' | 'GROWTH' | 'ENTERPRISE';
+  planName: string;
+  billingCycle: 'monthly' | 'yearly';
+  amountRupees: number;
+  expiryDate?: Date;
+  status: 'ACTIVE' | 'PAID' | 'TRIAL';
+  txnId?: string;
+}
+
 export interface VendorSubscription {
   plan: 'FREE' | 'STARTER' | 'GROWTH' | 'ENTERPRISE';
   billingCycle: 'monthly' | 'yearly';
@@ -72,6 +84,7 @@ export interface VendorSubscription {
   graceOrdersAllowed?: number;
   lastUpgradeDate?: Date;
   lastPaymentTxnId?: string;
+  history?: BillingHistoryEntry[];
 }
 
 export interface ShopDocument {

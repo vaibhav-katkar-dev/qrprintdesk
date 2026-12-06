@@ -155,7 +155,7 @@
       <div style="text-align: center; margin-bottom: 20px;">
         <img src="/assets/icon.png" alt="QrPrintDesk" style="height: 48px; width: 48px; margin-bottom: 10px;">
         <h2 style="font-size: 20px; font-weight: 800; color: var(--text-main);">Vendor Portal Sign In</h2>
-        <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">Manage store analytics, plans, bank payouts &amp; counter printing.</p>
+        <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">Manage store analytics, plans &amp; counter printing.</p>
       </div>
 
       <!-- Google OAuth Sign In -->
@@ -226,10 +226,6 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           Analytics
         </button>
-        <button id="navTabPayouts" onclick="switchPortalTab('payouts')" class="portal-tab-btn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
-          Payouts
-        </button>
         <button id="navTabSettings" onclick="switchPortalTab('settings')" class="portal-tab-btn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83-2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           Settings
@@ -264,6 +260,55 @@
             <div style="font-size: 12px; color: var(--text-muted); margin-top: 6px;" id="quotaFriendlyMessage">
               Your print queue is running at peak speed.
             </div>
+          </div>
+
+          <!-- Billing & Quota Dashboard Tiles -->
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 16px;">
+            <div style="background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+              <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Used This Month</div>
+              <div style="font-size: 16px; font-weight: 800; color: var(--text-main); margin-top: 3px;" id="portalSubUsed">0 Orders</div>
+            </div>
+            <div style="background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+              <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Remaining Quota</div>
+              <div style="font-size: 16px; font-weight: 800; color: var(--success); margin-top: 3px;" id="portalSubRemaining">100 Prints</div>
+            </div>
+            <div style="background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+              <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Monthly Limit</div>
+              <div style="font-size: 16px; font-weight: 800; color: var(--text-main); margin-top: 3px;" id="portalSubLimit">100 Orders</div>
+            </div>
+            <div style="background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+              <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Total Billed</div>
+              <div style="font-size: 16px; font-weight: 800; color: var(--primary); margin-top: 3px;" id="portalSubTotalBilled">₹0</div>
+            </div>
+            <div style="background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;">
+              <div style="font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Validity Left</div>
+              <div style="font-size: 16px; font-weight: 800; color: #0284c7; margin-top: 3px;" id="portalSubDaysLeft">365 Days</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Billing & Plan Purchase History -->
+        <div class="card" style="margin-bottom: 22px;">
+          <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>Billing &amp; Plan Purchase History</span>
+            <span style="font-size:12px;font-weight:600;color:var(--text-muted);">Cycle &amp; invoice history</span>
+          </div>
+          <div style="overflow-x: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Plan</th>
+                  <th>Cycle</th>
+                  <th>Amount Billed</th>
+                  <th>Valid Until</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="portalBillingHistoryTbody">
+                <tr><td colspan="6" style="text-align: center; color: var(--text-dim); padding: 16px;">Loading billing history...</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
@@ -332,8 +377,8 @@
                 <li><span class="plan-check">✓</span> <strong>Up to 1,500 orders / mo</strong></li>
                 <li><span class="plan-check">✓</span> Real-time sales &amp; rush analytics</li>
                 <li><span class="plan-check">✓</span> Priority FIFO print queue</li>
-                <li><span class="plan-check">✓</span> Daily automated bank payouts</li>
-                <li><span class="plan-check">✓</span> Itemized settlement ledger</li>
+                <li><span class="plan-check">✓</span> Selective 2-on-1 &amp; stamp mode</li>
+                <li><span class="plan-check">✓</span> Instant built-in PDF viewer</li>
               </ul>
             </div>
             <button onclick="upgradePlan('GROWTH')" class="btn btn-primary" style="width: 100%; justify-content: center; background: #2563eb;" id="btnUpgradeGrowth">
@@ -351,9 +396,9 @@
               </div>
               <ul class="plan-feature-list">
                 <li><span class="plan-check">✓</span> <strong>Unlimited orders / mo</strong></li>
-                <li><span class="plan-check">✓</span> Multi-printer routing support</li>
-                <li><span class="plan-check">✓</span> Full historical sales ledger</li>
-                <li><span class="plan-check">✓</span> WhatsApp document intake ready</li>
+                <li><span class="plan-check">✓</span> Per-job printer routing support</li>
+                <li><span class="plan-check">✓</span> Complete order &amp; billing history</li>
+                <li><span class="plan-check">✓</span> Android Share-to-Print intake</li>
                 <li><span class="plan-check">✓</span> Priority developer support</li>
               </ul>
             </div>
@@ -446,118 +491,6 @@
 
       </div>
 
-      <!-- ── TAB 3: BANK & DAILY PAYOUTS ────────────────────────────────────── -->
-      <div id="tabViewPayouts" style="display: none;">
-        
-        <!-- Today's Live Earnings -->
-        <div class="grid-stats">
-          <div class="stat-card">
-            <div class="stat-label">Today's Collections</div>
-            <div class="stat-val" style="color: var(--success);" id="statToday">₹0.00</div>
-            <div class="stat-sub">From UPI orders today</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Settled To Bank</div>
-            <div class="stat-val" id="statSettled">₹0.00</div>
-            <div class="stat-sub">Successfully transferred</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Pending Morning Payout</div>
-            <div class="stat-val" style="color: var(--primary);" id="statPending">₹0.00</div>
-            <div class="stat-sub">Automated T+1 Morning Cycle</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Vendor Payout Share</div>
-            <div class="stat-val" id="statShare">95%</div>
-            <div class="stat-sub">Direct to bank account</div>
-          </div>
-        </div>
-
-        <!-- Bank Account Card -->
-        <div class="card">
-          <div class="card-title">
-            <span>Bank Account for Auto-Payouts</span>
-            <span id="easySplitStatusBadge" class="badge badge-notreg">NOT CONNECTED</span>
-          </div>
-
-          <!-- Existing Bank Details View -->
-          <div id="bankDetailsView" style="display: none;">
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px;">
-              <div style="background: var(--surface-subtle); padding: 14px; border-radius: 8px; border: 1px solid var(--border);">
-                <div class="stat-label">Account Number</div>
-                <div style="font-weight: 700; font-size: 15px;" id="viewAccount">•••• 0000</div>
-              </div>
-              <div style="background: var(--surface-subtle); padding: 14px; border-radius: 8px; border: 1px solid var(--border);">
-                <div class="stat-label">IFSC Code</div>
-                <div style="font-weight: 700; font-size: 15px;" id="viewIfsc">XXXX0000000</div>
-              </div>
-              <div style="background: var(--surface-subtle); padding: 14px; border-radius: 8px; border: 1px solid var(--border);">
-                <div class="stat-label">UPI VPA</div>
-                <div style="font-weight: 700; font-size: 15px;" id="viewUpi">Not set</div>
-              </div>
-            </div>
-            <button onclick="toggleEditBank(true)" class="btn btn-secondary">Edit Bank Details</button>
-          </div>
-
-          <!-- Bank Registration Form -->
-          <div id="bankRegisterForm" style="display: none;">
-            <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 18px;">
-              Enter your shop's bank account or current account details. Payouts are transferred automatically every morning on a T+1 schedule.
-            </p>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-              <div class="form-group">
-                <label class="form-label">Account Holder Name *</label>
-                <input type="text" id="regHolder" class="form-input" placeholder="e.g. Rohit Xerox &amp; Stationery">
-              </div>
-              <div class="form-group">
-                <label class="form-label">Bank Account Number *</label>
-                <input type="text" id="regAccount" class="form-input" placeholder="e.g. 123456789012">
-              </div>
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-              <div class="form-group">
-                <label class="form-label">Bank IFSC Code *</label>
-                <input type="text" id="regIfsc" class="form-input" placeholder="e.g. SBIN0001234" maxlength="11">
-              </div>
-              <div class="form-group">
-                <label class="form-label">UPI ID / VPA (Optional)</label>
-                <input type="text" id="regUpi" class="form-input" placeholder="e.g. store@upi">
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Merchant PAN Number (Required for RBI Settlement KYC)</label>
-              <input type="text" id="regPan" class="form-input" placeholder="e.g. ABCDE1234F" maxlength="10">
-            </div>
-            <div style="display: flex; gap: 10px;">
-              <button onclick="submitBankRegistration()" class="btn btn-primary">Save Bank Details &rarr;</button>
-              <button onclick="toggleEditBank(false)" id="cancelEditBtn" class="btn btn-secondary" style="display: none;">Cancel</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Settlements History Table -->
-        <div class="card">
-          <div class="card-title">Automated Payout History</div>
-          <div style="overflow-x: auto;">
-            <table>
-              <thead>
-                <tr>
-                  <th>Settlement ID</th>
-                  <th>Amount (₹)</th>
-                  <th>Event Type</th>
-                  <th>Status</th>
-                  <th>Date &amp; Time</th>
-                </tr>
-              </thead>
-              <tbody id="settlementsTableBody">
-                <tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 18px;">No settlements yet. Payouts will appear here automatically.</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-      </div>
-
       <!-- ── TAB 4: SETTINGS & CHECKOUT MODES ───────────────────────────────── -->
       <div id="tabViewSettings" style="display: none;">
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
@@ -582,25 +515,15 @@
 
           <!-- Checkout & Counter Modes -->
           <div class="dash-card">
-            <h3 class="dash-card-title">Customer Checkout Flow</h3>
-            <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">Control how customers pay at your counter</div>
+            <h3 class="dash-card-title">Counter Checkout Mode</h3>
+            <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">Manage direct cash &amp; counter UPI orders seamlessly</div>
             
-            <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px;">
+            <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 18px;">
               <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer;">
                 <input type="checkbox" id="settingPayAtCounter" checked style="width: 18px; height: 18px; margin-top: 2px;">
                 <div>
-                  <div style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">Pay at Counter (Cash & Desk UPI)</div>
-                  <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Customers confirm order instantly and pay cash or scan your counter UPI standee. 100% reliable with zero gateway friction.</div>
-                </div>
-              </label>
-            </div>
-
-            <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 18px;">
-              <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer;">
-                <input type="checkbox" id="settingEnableOnlinePayment" style="width: 18px; height: 18px; margin-top: 2px;">
-                <div>
-                  <div style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">Online Payment (PayU Gateway)</div>
-                  <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Requires customers to pay online before printing. Keep disabled if operating a cash counter.</div>
+                  <div style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">Pay at Counter (Cash &amp; Desk UPI)</div>
+                  <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Customers submit documents via QR or Android Share app and pay cash or scan your counter UPI directly at your desk.</div>
                 </div>
               </label>
             </div>
@@ -654,17 +577,14 @@
       currentPortalTab = tab;
       document.getElementById('navTabPlans').classList.toggle('active', tab === 'plans');
       document.getElementById('navTabAnalytics').classList.toggle('active', tab === 'analytics');
-      document.getElementById('navTabPayouts').classList.toggle('active', tab === 'payouts');
       if (document.getElementById('navTabSettings')) document.getElementById('navTabSettings').classList.toggle('active', tab === 'settings');
 
       document.getElementById('tabViewPlans').style.display = tab === 'plans' ? 'block' : 'none';
       document.getElementById('tabViewAnalytics').style.display = tab === 'analytics' ? 'block' : 'none';
-      document.getElementById('tabViewPayouts').style.display = tab === 'payouts' ? 'block' : 'none';
       if (document.getElementById('tabViewSettings')) document.getElementById('tabViewSettings').style.display = tab === 'settings' ? 'block' : 'none';
 
       if (tab === 'plans') loadSubscription();
       else if (tab === 'analytics') loadPortalAnalytics(currentAnalyticsPeriod);
-      else if (tab === 'payouts') { loadEarnings(); loadAccount(); loadSettlements(); }
       else if (tab === 'settings') loadPortalSettings();
     }
 
@@ -680,7 +600,6 @@
             document.getElementById('settingDuplexDiscount').value = ((s.pricing.duplexDiscountPaise || 50) / 100).toFixed(2);
           }
           document.getElementById('settingPayAtCounter').checked = s.payAtCounter !== false;
-          document.getElementById('settingEnableOnlinePayment').checked = s.enableOnlinePayment === true;
           document.getElementById('settingShopSlugDisplay').value = s.slug || currentSlug;
           
           const storedToken = localStorage.getItem('qrprintdesk_agent_token') || 'agt_verified_connected';
@@ -700,7 +619,6 @@
         const colorPrice = parseFloat(document.getElementById('settingColorRate').value) || 10.0;
         const duplexDisc = parseFloat(document.getElementById('settingDuplexDiscount').value) || 0.5;
         const payAtCounter = document.getElementById('settingPayAtCounter').checked;
-        const enableOnline = document.getElementById('settingEnableOnlinePayment').checked;
 
         const res = await fetch('/api/vendor/settings', {
           method: 'PUT',
@@ -710,7 +628,7 @@
             colorPerPagePaise: Math.round(colorPrice * 100),
             duplexDiscountPaise: Math.round(duplexDisc * 100),
             payAtCounter: payAtCounter,
-            enableOnlinePayment: enableOnline
+            enableOnlinePayment: false
           })
         });
 
@@ -897,7 +815,7 @@
       }
 
       const targetTab = urlParams.get('tab');
-      if (targetTab && ['plans', 'analytics', 'payouts', 'settings'].includes(targetTab)) {
+      if (targetTab && ['plans', 'analytics', 'settings'].includes(targetTab)) {
         switchPortalTab(targetTab);
       } else {
         loadSubscription();
@@ -927,6 +845,37 @@
         const pct = data.usagePercent || 0;
 
         document.getElementById('usageRatioText').textContent = `${used} / ${limitStr} orders (${pct}%)`;
+        if (document.getElementById('portalSubUsed')) document.getElementById('portalSubUsed').textContent = `${used} Orders`;
+        if (document.getElementById('portalSubRemaining')) {
+          document.getElementById('portalSubRemaining').textContent = limit > 900000 ? 'Unlimited' : `${data.remainingOrders ?? Math.max(0, limit - used)} Prints`;
+        }
+        if (document.getElementById('portalSubLimit')) document.getElementById('portalSubLimit').textContent = limit > 900000 ? 'Unlimited' : `${limit} Orders`;
+        if (document.getElementById('portalSubTotalBilled')) document.getElementById('portalSubTotalBilled').textContent = `₹${data.totalBilledRupees ?? 0}`;
+        if (document.getElementById('portalSubDaysLeft')) {
+          const dLeft = data.daysRemaining ?? 0;
+          document.getElementById('portalSubDaysLeft').textContent = `${dLeft} ${dLeft === 1 ? 'Day' : 'Days'}`;
+        }
+
+        const billingTbody = document.getElementById('portalBillingHistoryTbody');
+        if (billingTbody) {
+          const hist = Array.isArray(data.billingHistory) ? data.billingHistory : [];
+          if (hist.length === 0) {
+            billingTbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--text-dim); padding: 16px;">No billing records yet.</td></tr>';
+          } else {
+            billingTbody.innerHTML = hist.map(h => {
+              const dt = h.date ? new Date(h.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+              const exp = h.validUntil ? new Date(h.validUntil).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+              return `<tr>
+                <td>${dt}</td>
+                <td><strong>${h.planName || h.plan || '-'}</strong></td>
+                <td style="text-transform:capitalize;">${h.billingCycle || 'monthly'}</td>
+                <td><strong>₹${Number(h.amountRupees || 0)}</strong></td>
+                <td>${exp}</td>
+                <td><span class="badge badge-active">${h.status || 'ACTIVE'}</span></td>
+              </tr>`;
+            }).join('');
+          }
+        }
         
         const bar = document.getElementById('usageProgressBar');
         bar.style.width = Math.min(100, pct) + '%';
@@ -1067,118 +1016,6 @@
         }
       } catch (err) {
         console.error('loadPortalAnalytics error:', err);
-      }
-    }
-
-    // ── Bank Details & Payout Handlers ───────────────────────────────────────
-    async function loadEarnings() {
-      try {
-        const res = await fetch('/api/vendor/easy-split/earnings', { headers: getVendorHeaders() });
-        if (!res.ok) return;
-        const data = await res.json();
-        document.getElementById('statToday').textContent = '₹' + data.todayEarningsRupees;
-        document.getElementById('statSettled').textContent = '₹' + data.settledToBankRupees;
-        document.getElementById('statPending').textContent = '₹' + data.pendingSettlementRupees;
-        document.getElementById('statShare').textContent = (100 - data.commissionPercent) + '%';
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    async function loadAccount() {
-      try {
-        const res = await fetch('/api/vendor/easy-split', { headers: getVendorHeaders() });
-        if (!res.ok) return;
-        const data = await res.json();
-        const badge = document.getElementById('easySplitStatusBadge');
-
-        if (data.status === 'ACTIVE' && data.bankDetails) {
-          badge.textContent = 'ACTIVE [AUTO-PAYOUTS ON]';
-          badge.className = 'badge badge-active';
-
-          document.getElementById('viewAccount').textContent = data.bankDetails.accountNumber ? '•••• ' + data.bankDetails.accountNumber.slice(-4) : 'Not Set';
-          document.getElementById('viewIfsc').textContent = data.bankDetails.ifsc || 'Not Set';
-          document.getElementById('viewUpi').textContent = data.bankDetails.upiId || 'Not Set';
-
-          document.getElementById('bankDetailsView').style.display = 'block';
-          document.getElementById('bankRegisterForm').style.display = 'none';
-        } else {
-          badge.textContent = 'NOT CONNECTED';
-          badge.className = 'badge badge-notreg';
-          document.getElementById('bankDetailsView').style.display = 'none';
-          document.getElementById('bankRegisterForm').style.display = 'block';
-          document.getElementById('cancelEditBtn').style.display = 'none';
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    function toggleEditBank(showEdit) {
-      document.getElementById('bankDetailsView').style.display = showEdit ? 'none' : 'block';
-      document.getElementById('bankRegisterForm').style.display = showEdit ? 'block' : 'none';
-      document.getElementById('cancelEditBtn').style.display = showEdit ? 'inline-block' : 'none';
-    }
-
-    async function submitBankRegistration() {
-      const accountHolder = document.getElementById('regHolder').value.trim();
-      const accountNumber = document.getElementById('regAccount').value.trim();
-      const ifsc = document.getElementById('regIfsc').value.trim().toUpperCase();
-      const upiId = document.getElementById('regUpi').value.trim();
-      const pan = (document.getElementById('regPan')?.value || '').trim().toUpperCase();
-
-      if (!accountHolder || !accountNumber || !ifsc) {
-        alert('Please fill Account Holder, Account Number, and IFSC code.');
-        return;
-      }
-
-      if (ifsc.length !== 11) {
-        alert('Bank IFSC code must be exactly 11 characters (e.g. SBIN0001234, MAHB0000684).');
-        return;
-      }
-
-      try {
-        const res = await fetch('/api/vendor/easy-split/register', {
-          method: 'POST',
-          headers: getVendorHeaders(),
-          body: JSON.stringify({ accountHolder, accountNumber, ifsc, upiId, pan })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to save bank details');
-
-        alert('Bank Account Successfully Connected for Auto-Payouts!');
-        loadAccount();
-      } catch (err) {
-        alert('Error: ' + err.message);
-      }
-    }
-
-    async function loadSettlements() {
-      try {
-        const res = await fetch('/api/vendor/easy-split/settlements', { headers: getVendorHeaders() });
-        const data = await res.json();
-        const tbody = document.getElementById('settlementsTableBody');
-        tbody.innerHTML = '';
-
-        if (!data.settlements || data.settlements.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--text-dim); padding: 18px;">No settlements transferred yet. Future daily payouts will appear here automatically.</td></tr>';
-          return;
-        }
-
-        data.settlements.forEach(s => {
-          const tr = document.createElement('tr');
-          const badgeClass = s.status === 'SUCCESS' ? 'badge badge-active' : 'badge badge-notreg';
-          tr.innerHTML = `
-            <td><code>${s.settlementId}</code></td>
-            <td style="color: var(--success); font-weight: 700;">₹${Number(s.amountRupees || 0).toFixed(2)}</td>
-            <td>${s.eventType}</td>
-            <td><span class="${badgeClass}">${s.status}</span></td>
-            <td>${new Date(s.date).toLocaleString()}</td>
-          `;
-          tbody.appendChild(tr);
-        });
-      } catch (err) {
-        console.error(err);
       }
     }
 

@@ -822,10 +822,13 @@ function spoolPrint(filePath, printOptions, printerName) {
       parts.push(printOptions.pageRange.trim());
     }
 
-    // 2. Fit to printable area
-    parts.push('fit');
+    // 2. Scaling / Fit mode (fit | shrink | noscale)
+    const fitVal = (printOptions && ['fit', 'shrink', 'noscale'].includes(printOptions.fitMode))
+      ? printOptions.fitMode
+      : 'fit';
+    parts.push(fitVal);
 
-    // 3. Paper size
+    // 3. Paper size (A4 | Letter | Legal | A3)
     parts.push(`paper=${paper}`);
 
     // 4. Orientation
@@ -875,16 +878,20 @@ ipcMain.handle('print-job', async (event, jobData) => {
     const tempEnhancedFiles = [];
 
     // 1. Download all job files into local cache with per-document enhancement
+    const useEnhance = (printOptions && printOptions.autoEnhance !== undefined)
+      ? Boolean(printOptions.autoEnhance)
+      : cfg.autoEnhance;
     for (let i = 0; i < downloadUrls.length; i++) {
       const f = downloadUrls[i];
       const ext = (path.extname(f.filename || '') || '.pdf').toLowerCase();
-      const cachedFile = await downloadToCache(f.url, jobId, i, ext);
+      const cacheIdx = f.origIdx !== undefined ? f.origIdx : i;
+      const cachedFile = await downloadToCache(f.url, jobId, cacheIdx, ext);
       const fileColorMode = f.colorMode || (printOptions && printOptions.colorMode) || 'monochrome';
 
       const isImage = /\.(jpe?g|png|bmp|jfif|webp|tiff?)$/i.test(ext);
       let finalPath = cachedFile;
-      if (isImage && cfg.autoEnhance) {
-        const enhancedTmp = path.join(tmpDir, `enhanced_${jobId}_${i}.jpg`);
+      if (isImage && useEnhance) {
+        const enhancedTmp = path.join(tmpDir, `enhanced_${jobId}_${cacheIdx}.jpg`);
         const ok = await enhanceImage(cachedFile, enhancedTmp, fileColorMode);
         if (ok && fs.existsSync(enhancedTmp)) {
           finalPath = enhancedTmp;
@@ -930,8 +937,8 @@ ipcMain.handle('print-job', async (event, jobData) => {
       printTarget = fileSpecs[0].path;
     }
 
-    // 3. Spool to printer via SumatraPDF ONCE
-    const printer = cfg.printerName || '';
+    // 3. Spool to printer via SumatraPDF ONCE (supports per-job printer override)
+    const printer = (printOptions && printOptions.printerName) || cfg.printerName || '';
     const printed = await spoolPrint(printTarget, effectiveSpoolOpts, printer);
 
     // 4. Cleanup temporary composite and enhanced copies

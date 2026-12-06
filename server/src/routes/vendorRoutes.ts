@@ -1172,10 +1172,14 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       subscription: subInfo.subscription,
       planConfig: subInfo.planConfig,
       usagePercent: subInfo.usagePercent,
+      remainingOrders: subInfo.remainingOrders,
+      daysRemaining: subInfo.daysRemaining,
       isNearLimit: subInfo.isNearLimit,
       isLimitReached: subInfo.isLimitReached,
       graceRemaining: subInfo.graceRemaining,
       canPrint: subInfo.canPrint,
+      totalBilledRupees: subInfo.totalBilledRupees,
+      billingHistory: subInfo.billingHistory,
       plans: VENDOR_PLANS
     });
   });
@@ -1189,7 +1193,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
 
     const { planId, billingCycle = 'monthly' } = request.body || {};
     const targetPlan = VENDOR_PLANS[planId];
-    if (!targetPlan || planId === 'FREE') {
+    if (!targetPlan || String(planId) === 'FREE') {
       return reply.code(400).send({ error: 'Please select a valid paid upgrade plan (STARTER, GROWTH, or ENTERPRISE)' });
     }
 

@@ -191,10 +191,9 @@ function setupNavigation() {
     dashboard:    { title: 'Print Queue',        sub: 'Live incoming customer print requests' },
     jobs:         { title: 'Order History',      sub: 'Search, filter, and reprint previous customer orders' },
     analytics:    { title: 'Shop Analytics',     sub: 'Footfall patterns, peak rush hours, and page velocity' },
-    finances:     { title: 'Bank & Settlements', sub: 'Revenue analytics, ledger transactions, and automated payouts' },
-    qr:           { title: 'Counter QR Standee', sub: 'Counter standee QR code and direct store link' },
-    settings:     { title: 'Station Settings',   sub: 'Printer hardware, per-page rates, and checkout options' },
-    subscription: { title: 'Billing & Limits',   sub: 'Monthly print allowance, active tier, and plan upgrade' },
+    qr:           { title: 'Counter QR Standee', sub: 'Counter standee QR code, username & printable poster' },
+    settings:     { title: 'Station Settings',   sub: 'Printer hardware, per-page rates, and counter workflow' },
+    subscription: { title: 'Billing & Limits',   sub: 'Quota usage, total billed, plan purchase history & upgrades' },
     support:      { title: 'Station Helpdesk',   sub: 'Direct support, diagnostic tools, and spooler checks' }
   };
 
@@ -211,7 +210,6 @@ function setupNavigation() {
       if (target === 'analytics') {
         const pageEl = document.getElementById('page-finances');
         if (pageEl) pageEl.classList.add('active');
-        switchFinSubTab('analytics');
       } else {
         const pageEl = document.getElementById(`page-${target}`);
         if (pageEl) pageEl.classList.add('active');
@@ -225,7 +223,6 @@ function setupNavigation() {
       if (target === 'dashboard') refreshDashboard();
       if (target === 'jobs')      loadAllJobs();
       if (target === 'analytics') loadAnalytics(currentAnalyticsPeriod);
-      if (target === 'finances')  loadFinancesPage();
       if (target === 'qr')           loadQR();
       if (target === 'settings')     loadSettingsFromServer();
       if (target === 'subscription') loadSubscriptionFromServer();
@@ -270,6 +267,8 @@ function setupEventListeners() {
 
   document.getElementById('reload-qr-btn').addEventListener('click', loadQR);
   document.getElementById('print-poster-btn').addEventListener('click', printCounterPoster);
+  const dlPosterBtn = document.getElementById('download-poster-btn');
+  if (dlPosterBtn) dlPosterBtn.addEventListener('click', downloadCounterPoster);
   document.getElementById('save-settings-btn').addEventListener('click', saveSettings);
   document.getElementById('reset-setup-btn').addEventListener('click', () => showSetupModal(true));
   document.getElementById('jobs-status-filter').addEventListener('change', loadAllJobs);
@@ -864,11 +863,16 @@ window.openJobModal = async function(jobId) {
     }
     if (!job) throw new Error('Job not found');
 
-    //  Get presigned download URLs (cached by jobId, 55 s TTL) 
+    // Get presigned download URLs & available Windows printers in parallel
     let downloadUrls = [];
+    let printersList = [];
     try {
-      const dlMeta = await apiFetch(`dlurl:${jobId}`, `${config.serverUrl}/api/agent/jobs/${jobId}/download-url`, { headers: hdr }, CACHE_TTL.dlurl);
+      const [dlMeta, printers] = await Promise.all([
+        apiFetch(`dlurl:${jobId}`, `${config.serverUrl}/api/agent/jobs/${jobId}/download-url`, { headers: hdr }, CACHE_TTL.dlurl).catch(() => ({ files: [] })),
+        window.electronAPI.getPrinters().catch(() => [])
+      ]);
       downloadUrls = dlMeta.files || [];
+      printersList = Array.isArray(printers) ? printers : [];
     } catch (_) {}
 
     const o   = job.order || {};
@@ -881,11 +885,26 @@ window.openJobModal = async function(jobId) {
     window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
     window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
 
-    const activeColor  = window.jobOverrides[jobId].colorMode || o.colorMode || 'monochrome';
-    const activeCopies = window.jobOverrides[jobId].copies !== undefined ? window.jobOverrides[jobId].copies : (o.copies || 1);
-    const activeStamp  = window.jobOverrides[jobId].stampPaperMode !== undefined ? window.jobOverrides[jobId].stampPaperMode : Boolean(o.stampPaperMode);
-    const activeDuplex = window.jobOverrides[jobId].duplexMode || o.duplexMode || 'simplex';
-    const activeLayout = window.jobOverrides[jobId].pagesPerSheet !== undefined ? window.jobOverrides[jobId].pagesPerSheet : (o.pagesPerSheet || 1);
+    const ov = window.jobOverrides[jobId];
+    if (ov.printerName === undefined) ov.printerName = config.printerName || '';
+    if (!ov.paperSize) ov.paperSize = 'A4';
+    if (!ov.fitMode) ov.fitMode = 'fit';
+    if (ov.autoEnhance === undefined) ov.autoEnhance = config.autoEnhance !== false;
+    if (!ov.colorMode) ov.colorMode = o.colorMode || 'monochrome';
+    if (ov.stampPaperMode === undefined) ov.stampPaperMode = Boolean(o.stampPaperMode);
+    if (!ov.duplexMode) ov.duplexMode = o.duplexMode || 'simplex';
+    if (ov.pagesPerSheet === undefined) ov.pagesPerSheet = o.pagesPerSheet || 1;
+    if (ov.globalCopies === undefined) ov.globalCopies = o.copies || 1;
+
+    const activeColor   = ov.colorMode;
+    const activeStamp   = ov.stampPaperMode;
+    const activeDuplex  = ov.duplexMode;
+    const activeLayout  = ov.pagesPerSheet;
+    const activePrinter = ov.printerName;
+    const activePaper   = ov.paperSize;
+    const activeFit     = ov.fitMode;
+    const activeEnhance = ov.autoEnhance;
+    const activeCopies  = ov.globalCopies;
 
     const files = o.files || [];
     files.forEach((f, idx) => {
@@ -906,171 +925,235 @@ window.openJobModal = async function(jobId) {
     };
     const vmo = window.vendorMergeOpts[jobId];
 
+    const printerOptionsHtml = [
+      `<option value="">(Windows Default${config.printerName ? ' · Active: ' + escHtml(config.printerName) : ''})</option>`,
+      ...printersList.map(p => {
+        const sel = activePrinter === p.name ? 'selected' : '';
+        return `<option value="${escHtml(p.name)}" ${sel}>${escHtml(p.displayName || p.name)}${p.status ? ' (' + escHtml(p.status) + ')' : ''}</option>`;
+      })
+    ].join('');
+
     const content = `
-      <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 16px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;">
-        <div>
-          <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#1e40af;letter-spacing:0.5px;">Customer Pickup Code</div>
-          <div style="font-size:12px;color:#3b82f6;margin-top:2px;">Customer presents this code at the counter to collect prints</div>
-        </div>
-        <div class="pickup-badge" style="font-size:18px;padding:6px 14px;border-radius:8px;background:#ffffff;box-shadow:0 1px 3px rgba(37,99,235,0.15);">${escHtml(pickupCode)}</div>
-      </div>
-
-      <div class="job-detail-grid">
-        <div class="job-detail-item">
-          <div class="job-detail-label">Customer</div>
-          <div class="job-detail-value">${escHtml(o.customerName || 'Walk-in Customer')}</div>
-          ${o.customerPhone ? `<div class="job-detail-sub">${escHtml(o.customerPhone)}</div>` : ''}
-        </div>
-        <div class="job-detail-item">
-          <div class="job-detail-label">Job ID</div>
-          <div class="job-detail-value" style="font-family:monospace;font-size:12.5px;">${job.jobId}</div>
-          <div class="job-detail-sub">Order: ${job.orderId}</div>
-        </div>
-        <div class="job-detail-item">
-          <div class="job-detail-label">Total Amount</div>
-          <div class="job-detail-value">${o.amountRupees || '0.00'}</div>
-        </div>
-        <div class="job-detail-item">
-          <div class="job-detail-label">Status</div>
-          <div class="job-detail-value">${statusBadgeHtml(job.status)}</div>
-          ${job.failureReason ? `<div class="job-detail-sub" style="color:#ef4444;">${escHtml(job.failureReason)}</div>` : ''}
-        </div>
-      </div>
-
-      <!-- Job-Level Layout & Sides Controls -->
-      <div style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:14px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-          <div style="font-size:11.5px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Job Layout &amp; Finishing</div>
-          <span style="font-size:11px;color:var(--text-dim);">Applies when clicking Print Now</span>
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;">
-          <div style="background:#ffffff;padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
-            <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Print Sides</div>
-            <button type="button" id="override-duplex-${jobId}" class="btn btn-xs ${activeDuplex === 'duplexlong' ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobDuplex('${jobId}')" style="width:100%;">
-              ${activeDuplex === 'duplexlong' ? 'Both Sides' : 'Single Side'}
-            </button>
+      <div style="display:grid;grid-template-columns:360px 1fr;gap:16px;height:100%;max-height:68vh;min-height:420px;overflow:hidden;">
+        <!-- LEFT PANE: Summary, Full Print Configuration & Merge -->
+        <div style="overflow-y:auto;padding-right:6px;display:flex;flex-direction:column;gap:10px;min-height:0;">
+          <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <div>
+              <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:#1e40af;letter-spacing:0.5px;">Pickup Code</div>
+              <div style="font-size:11.5px;color:#3b82f6;margin-top:2px;">Verify at counter</div>
+            </div>
+            <div class="pickup-badge" style="font-size:19px;padding:6px 14px;border-radius:8px;background:#ffffff;box-shadow:0 1px 3px rgba(37,99,235,0.15);">${escHtml(pickupCode)}</div>
           </div>
-          <div style="background:#ffffff;padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
-            <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Page Layout</div>
-            <button type="button" id="override-layout-${jobId}" class="btn btn-xs ${activeLayout === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobLayout('${jobId}')" style="width:100%;">
-              ${activeLayout === 2 ? '2 on 1 (Eco)' : '1 Per Sheet'}
-            </button>
-          </div>
-          <div style="background:#ffffff;padding:8px 10px;border-radius:8px;border:1px solid var(--border);">
-            <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Stamp Margin</div>
-            <button type="button" id="override-stamp-${jobId}" class="btn btn-xs ${activeStamp ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobStamp('${jobId}')" style="width:100%;">
-              ${activeStamp ? 'Stamp (3.5")' : 'Standard'}
-            </button>
-          </div>
-        </div>
-      </div>
 
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-        <div class="job-detail-label" style="margin:0;">Manage Each Document (${files.length})</div>
-        <span style="font-size:11px;color:var(--text-dim);">Edit color, copies, pages or click View for instant preview</span>
-      </div>
-      <div class="files-list">
-        ${files.map((f, idx) => {
-          const dl = downloadUrls[idx] || downloadUrls.find(d => d.originalFilename === f.originalFilename) || {};
-          const fileUrl = dl.downloadUrl || '';
-          const fo = window.fileOverrides[jobId][idx];
-          const isImg = f.mimeType?.includes('image') || /\.(jpe?g|png|webp|bmp|jfif)$/i.test(f.originalFilename || '');
-          const isPdf = !isImg && (f.mimeType?.includes('pdf') || /\.pdf$/i.test(f.originalFilename || ''));
-          const pageTotal = f.pageCount || 1;
-          const docIcon = isImg
-            ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`
-            : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
-          return `
-          <div class="file-row" style="display:flex;flex-direction:column;gap:10px;padding:12px 14px;background:#ffffff;border:1px solid var(--border);border-radius:10px;margin-bottom:10px;box-shadow:0 1px 2px rgba(0,0,0,0.03);">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-              <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-                ${files.length >= 2 ? `<input type="checkbox" class="merge-pick-cb-${jobId}" id="merge-pick-${jobId}-${idx}" data-idx="${idx}" onchange="updateVendorMergeBar('${jobId}')" style="width:16px;height:16px;cursor:pointer;accent-color:#2563eb;flex-shrink:0;" title="Select to merge onto 1 sheet" />` : ''}
-                <div id="job-file-thumb-${jobId}-${idx}" onclick="previewSpecificFile('${encodeURIComponent(fileUrl)}', '${escHtml(f.originalFilename)}', '${jobId}', ${idx})" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:40px;height:40px;background:var(--surface-subtle);border-radius:7px;border:1px solid var(--border);overflow:hidden;flex-shrink:0;" title="Click to preview">${docIcon}</div>
-                <div style="min-width:0;flex:1;">
-                  <div class="file-name" style="font-weight:700;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(f.originalFilename)}</div>
-                  <div class="file-meta" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
-                    ${pageTotal} ${pageTotal === 1 ? 'page' : 'pages'} · ${formatSize(f.fileSize)}
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div class="job-detail-item" style="padding:8px 10px;">
+              <div class="job-detail-label" style="font-size:10px;">Customer</div>
+              <div class="job-detail-value" style="font-size:12.5px;">${escHtml(o.customerName || 'Walk-in')}</div>
+              ${o.customerPhone ? `<div class="job-detail-sub" style="font-size:10.5px;">${escHtml(o.customerPhone)}</div>` : ''}
+            </div>
+            <div class="job-detail-item" style="padding:8px 10px;">
+              <div class="job-detail-label" style="font-size:10px;">Counter Total</div>
+              <div class="job-detail-value" style="font-size:13.5px;color:#059669;">Rs. ${o.amountRupees || '0.00'}</div>
+              <div class="job-detail-sub" style="font-size:10px;">${o.paymentMethod === 'COUNTER' ? 'Pay at Counter' : 'Direct / UPI'}</div>
+            </div>
+            <div class="job-detail-item" style="padding:8px 10px;">
+              <div class="job-detail-label" style="font-size:10px;">Status</div>
+              <div class="job-detail-value" style="font-size:12px;">${statusBadgeHtml(job.status)}</div>
+              ${job.failureReason ? `<div class="job-detail-sub" style="color:#ef4444;font-size:10px;">${escHtml(job.failureReason)}</div>` : ''}
+            </div>
+            <div class="job-detail-item" style="padding:8px 10px;">
+              <div class="job-detail-label" style="font-size:10px;">Job Ref</div>
+              <div class="job-detail-value" style="font-family:monospace;font-size:11.5px;">#${escHtml((job.jobId || '').substring(0, 10))}</div>
+              <div class="job-detail-sub" style="font-size:10px;">${files.length} file(s)</div>
+            </div>
+          </div>
+
+          <!-- Full Printer & Print Settings Card -->
+          <div style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:11px 12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+              <div style="font-size:11px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Full Print Settings</div>
+              <span style="font-size:10.5px;color:var(--text-dim);">Live override</span>
+            </div>
+
+            <div style="margin-bottom:8px;">
+              <div style="font-size:10.5px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Target Printer</div>
+              <select id="override-printer-${jobId}" onchange="setJobPrinter('${jobId}', this.value)" class="form-select" style="width:100%;font-size:12px;padding:5px 8px;">
+                ${printerOptionsHtml}
+              </select>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:8px;">
+              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Paper Size</div>
+                <select id="override-paper-${jobId}" onchange="setJobPaperSize('${jobId}', this.value)" style="width:100%;font-size:11.5px;font-weight:700;border:none;background:transparent;outline:none;cursor:pointer;">
+                  <option value="A4" ${activePaper === 'A4' ? 'selected' : ''}>A4 (Default)</option>
+                  <option value="Letter" ${activePaper === 'Letter' ? 'selected' : ''}>Letter</option>
+                  <option value="Legal" ${activePaper === 'Legal' ? 'selected' : ''}>Legal</option>
+                  <option value="A3" ${activePaper === 'A3' ? 'selected' : ''}>A3</option>
+                </select>
+              </div>
+              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Fit / Scale</div>
+                <select id="override-fit-${jobId}" onchange="setJobFitMode('${jobId}', this.value)" style="width:100%;font-size:11.5px;font-weight:700;border:none;background:transparent;outline:none;cursor:pointer;">
+                  <option value="fit" ${activeFit === 'fit' ? 'selected' : ''}>Fit to Page</option>
+                  <option value="shrink" ${activeFit === 'shrink' ? 'selected' : ''}>Shrink Oversized</option>
+                  <option value="noscale" ${activeFit === 'noscale' ? 'selected' : ''}>Actual Size (100%)</option>
+                </select>
+              </div>
+              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Print Sides</div>
+                <button type="button" id="override-duplex-${jobId}" class="btn btn-xs ${activeDuplex === 'duplexlong' ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobDuplex('${jobId}')" style="width:100%;">
+                  ${activeDuplex === 'duplexlong' ? 'Both Sides' : 'Single Side'}
+                </button>
+              </div>
+              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Page Layout</div>
+                <button type="button" id="override-layout-${jobId}" class="btn btn-xs ${activeLayout === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobLayout('${jobId}')" style="width:100%;">
+                  ${activeLayout === 2 ? '2 on 1 (Eco)' : '1 Per Sheet'}
+                </button>
+              </div>
+              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Stamp Margin</div>
+                <button type="button" id="override-stamp-${jobId}" class="btn btn-xs ${activeStamp ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobStamp('${jobId}')" style="width:100%;">
+                  ${activeStamp ? 'Stamp (3.5")' : 'Standard'}
+                </button>
+              </div>
+              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Photo Enhance</div>
+                <button type="button" id="override-enhance-${jobId}" class="btn btn-xs ${activeEnhance ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobAutoEnhance('${jobId}')" style="width:100%;">
+                  ${activeEnhance ? 'Auto-Enhance ON' : 'Original Raw'}
+                </button>
+              </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Set All Files Color</div>
+                <div style="display:flex;gap:4px;">
+                  <button type="button" class="btn btn-xs btn-secondary" style="flex:1;" onclick="applyGlobalColorToJob('${jobId}', 'monochrome', ${files.length})">All B&amp;W</button>
+                  <button type="button" class="btn btn-xs btn-secondary" style="flex:1;" onclick="applyGlobalColorToJob('${jobId}', 'color', ${files.length})">All Color</button>
+                </div>
+              </div>
+              <div style="background:#ffffff;padding:6px 8px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Set All Files Copies</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                  <button type="button" class="btn btn-xs btn-secondary" style="padding:2px 9px;" onclick="adjustJobGlobalCopies('${jobId}', -1, ${files.length})">-</button>
+                  <span id="override-global-copies-${jobId}" style="font-size:12px;font-weight:800;color:#0f172a;">${activeCopies}</span>
+                  <button type="button" class="btn btn-xs btn-secondary" style="padding:2px 9px;" onclick="adjustJobGlobalCopies('${jobId}', 1, ${files.length})">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          ${files.length >= 2 ? `
+          <!-- Merge Selected Documents onto 1 A4 Sheet -->
+          <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:11px 12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;">
+              <div>
+                <div style="font-size:11px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Merge 2-on-1</div>
+                <div id="merge-count-label-${jobId}" style="font-size:10.5px;color:var(--text-muted);">Check 2+ docs on right</div>
+              </div>
+              <button type="button" class="btn btn-xs btn-secondary" onclick="selectAllMergeFiles('${jobId}')">Select All (${files.length})</button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;margin-bottom:8px;">
+              <div style="background:#ffffff;padding:5px 6px;border-radius:6px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Layout</div>
+                <button type="button" id="vmo-orient-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;font-size:10px;padding:3px;" onclick="toggleVendorMergeOption('${jobId}', 'orientation')">
+                  ${vmo.orientation === 'landscape' ? 'Side-by-Side' : 'Top/Bottom'}
+                </button>
+              </div>
+              <div style="background:#ffffff;padding:5px 6px;border-radius:6px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Margin</div>
+                <button type="button" id="vmo-margin-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;font-size:10px;padding:3px;" onclick="toggleVendorMergeOption('${jobId}', 'marginPt')">
+                  ${vmo.marginPt === 0 ? 'Borderless' : (vmo.marginPt <= 8 ? 'Tight' : 'Normal')}
+                </button>
+              </div>
+              <div style="background:#ffffff;padding:5px 6px;border-radius:6px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Cut Line</div>
+                <button type="button" id="vmo-border-${jobId}" class="btn btn-xs ${vmo.drawBorder ? 'btn-primary' : 'btn-secondary'}" style="width:100%;font-size:10px;padding:3px;" onclick="toggleVendorMergeOption('${jobId}', 'drawBorder')">
+                  ${vmo.drawBorder ? 'On' : 'Off'}
+                </button>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" id="btn-merge-preview-${jobId}" class="btn btn-secondary btn-xs" style="flex:1;padding:6px;" onclick="runVendorMergeAction('${jobId}', 'preview')">
+                Preview Merge
+              </button>
+              <button type="button" id="btn-merge-print-${jobId}" class="btn btn-primary btn-xs" style="flex:1;padding:6px;" onclick="runVendorMergeAction('${jobId}', 'print')">
+                Print Merged
+              </button>
+            </div>
+          </div>` : ''}
+        </div>
+
+        <!-- RIGHT PANE: Scrollable Document List with Instant Preview & Per-File Overrides -->
+        <div style="overflow-y:auto;padding-right:6px;display:flex;flex-direction:column;min-height:0;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;position:sticky;top:0;background:#ffffff;padding-bottom:6px;z-index:2;border-bottom:1px solid #f1f5f9;">
+            <div class="job-detail-label" style="margin:0;">Documents (${files.length})</div>
+            <span style="font-size:11px;color:var(--text-dim);">View instantly or override per-file color, copies &amp; pages</span>
+          </div>
+          <div class="files-list" style="margin-top:2px;">
+            ${files.map((f, idx) => {
+              const dl = downloadUrls[idx] || downloadUrls.find(d => d.originalFilename === f.originalFilename) || {};
+              const fileUrl = dl.downloadUrl || '';
+              const fo = window.fileOverrides[jobId][idx];
+              const isImg = f.mimeType?.includes('image') || /\.(jpe?g|png|webp|bmp|jfif)$/i.test(f.originalFilename || '');
+              const isPdf = !isImg && (f.mimeType?.includes('pdf') || /\.pdf$/i.test(f.originalFilename || ''));
+              const pageTotal = f.pageCount || 1;
+              const docIcon = isImg
+                ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`
+                : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+              return `
+              <div class="file-row" style="display:flex;flex-direction:column;gap:9px;padding:10px 12px;background:#ffffff;border:1px solid var(--border);border-radius:10px;margin-bottom:9px;box-shadow:0 1px 2px rgba(0,0,0,0.03);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                  <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+                    ${files.length >= 2 ? `<input type="checkbox" class="merge-pick-cb-${jobId}" id="merge-pick-${jobId}-${idx}" data-idx="${idx}" onchange="updateVendorMergeBar('${jobId}')" style="width:16px;height:16px;cursor:pointer;accent-color:#2563eb;flex-shrink:0;" title="Select to merge onto 1 sheet" />` : ''}
+                    <div id="job-file-thumb-${jobId}-${idx}" onclick="previewSpecificFile('${encodeURIComponent(fileUrl)}', '${escHtml(f.originalFilename)}', '${jobId}', ${idx})" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:42px;height:42px;background:var(--surface-subtle);border-radius:7px;border:1px solid var(--border);overflow:hidden;flex-shrink:0;" title="Click to preview">${docIcon}</div>
+                    <div style="min-width:0;flex:1;">
+                      <div class="file-name" style="font-weight:700;font-size:13px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(f.originalFilename)}</div>
+                      <div class="file-meta" style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+                        ${pageTotal} ${pageTotal === 1 ? 'page' : 'pages'} · ${formatSize(f.fileSize)}
+                      </div>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="previewSpecificFile('${encodeURIComponent(fileUrl)}', '${escHtml(f.originalFilename)}', '${jobId}', ${idx})">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      View
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="printSingleFileFromJob('${jobId}', ${idx})" title="Print only this document">
+                      Print File
+                    </button>
                   </div>
                 </div>
-              </div>
-              <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="previewSpecificFile('${encodeURIComponent(fileUrl)}', '${escHtml(f.originalFilename)}', '${jobId}', ${idx})">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                  View
-                </button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="printSingleFileFromJob('${jobId}', ${idx})" title="Print only this document">
-                  Print File
-                </button>
-              </div>
-            </div>
 
-            <!-- Per-Document Editable Settings Bar -->
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;border-top:1px dashed var(--border);flex-wrap:wrap;">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button type="button" id="file-color-${jobId}-${idx}" class="btn btn-xs ${fo.colorMode === 'color' ? 'btn-primary' : 'btn-secondary'}" onclick="toggleFileOverrideColor('${jobId}', ${idx})">
-                  ${fo.colorMode === 'color' ? 'Full Color' : 'B&amp;W'}
-                </button>
-                <div style="display:flex;align-items:center;gap:4px;background:#f8fafc;border:1px solid var(--border);border-radius:6px;padding:2px 6px;">
-                  <button type="button" class="btn btn-secondary btn-xs" style="padding:1px 7px;" onclick="adjustFileOverrideCopies('${jobId}', ${idx}, -1)">-</button>
-                  <span id="file-copies-${jobId}-${idx}" style="font-size:12px;font-weight:700;min-width:46px;text-align:center;">${fo.copies} ${fo.copies === 1 ? 'copy' : 'copies'}</span>
-                  <button type="button" class="btn btn-secondary btn-xs" style="padding:1px 7px;" onclick="adjustFileOverrideCopies('${jobId}', ${idx}, 1)">+</button>
+                <!-- Per-Document Editable Settings Bar -->
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px dashed var(--border);flex-wrap:wrap;">
+                  <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                    <button type="button" id="file-color-${jobId}-${idx}" class="btn btn-xs ${fo.colorMode === 'color' ? 'btn-primary' : 'btn-secondary'}" onclick="toggleFileOverrideColor('${jobId}', ${idx})">
+                      ${fo.colorMode === 'color' ? 'Full Color' : 'B&amp;W'}
+                    </button>
+                    <div style="display:flex;align-items:center;gap:4px;background:#f8fafc;border:1px solid var(--border);border-radius:6px;padding:2px 6px;">
+                      <button type="button" class="btn btn-secondary btn-xs" style="padding:1px 7px;" onclick="adjustFileOverrideCopies('${jobId}', ${idx}, -1)">-</button>
+                      <span id="file-copies-${jobId}-${idx}" style="font-size:11.5px;font-weight:700;min-width:44px;text-align:center;">${fo.copies} ${fo.copies === 1 ? 'copy' : 'copies'}</span>
+                      <button type="button" class="btn btn-secondary btn-xs" style="padding:1px 7px;" onclick="adjustFileOverrideCopies('${jobId}', ${idx}, 1)">+</button>
+                    </div>
+                    ${isPdf && pageTotal > 1 ? `
+                    <button type="button" id="file-2on1-${jobId}-${idx}" class="btn btn-xs ${Number(fo.pagesPerSheet) === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleFileOverride2on1('${jobId}', ${idx})">
+                      ${Number(fo.pagesPerSheet) === 2 ? '2 Pages/Sheet' : '1 Page/Sheet'}
+                    </button>` : ''}
+                  </div>
+                  ${isPdf && pageTotal > 1 ? `
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Pages:</span>
+                    <input type="text" value="${escHtml(fo.pageRange || '')}" placeholder="All (${pageTotal})" oninput="setFileOverrideRange('${jobId}', ${idx}, this.value)" style="width:92px;font-size:11.5px;padding:3px 7px;border:1px solid var(--border);border-radius:6px;" />
+                  </div>` : ''}
                 </div>
-                ${isPdf && pageTotal > 1 ? `
-                <button type="button" id="file-2on1-${jobId}-${idx}" class="btn btn-xs ${Number(fo.pagesPerSheet) === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleFileOverride2on1('${jobId}', ${idx})">
-                  ${Number(fo.pagesPerSheet) === 2 ? '2 Pages/Sheet' : '1 Page/Sheet'}
-                </button>` : ''}
-              </div>
-              ${isPdf && pageTotal > 1 ? `
-              <div style="display:flex;align-items:center;gap:6px;">
-                <span style="font-size:11px;font-weight:600;color:var(--text-muted);">Pages:</span>
-                <input type="text" value="${escHtml(fo.pageRange || '')}" placeholder="All (${pageTotal})" oninput="setFileOverrideRange('${jobId}', ${idx}, this.value)" style="width:96px;font-size:12px;padding:3px 7px;border:1px solid var(--border);border-radius:6px;" />
-              </div>` : ''}
-            </div>
-          </div>`;
-        }).join('')}
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
       </div>
-
-      ${files.length >= 2 ? `
-      <!-- Merge Selected Documents onto 1 A4 Sheet + Merge Options -->
-      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;margin-top:6px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-          <div>
-            <div style="font-size:12px;font-weight:800;color:#0f172a;text-transform:uppercase;letter-spacing:0.4px;">Merge Documents (2-on-1)</div>
-            <div id="merge-count-label-${jobId}" style="font-size:11px;color:var(--text-muted);">Check 2 or more files above to combine onto A4 sheets</div>
-          </div>
-          <button type="button" class="btn btn-xs btn-secondary" onclick="selectAllMergeFiles('${jobId}')">Select All (${files.length})</button>
-        </div>
-
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;margin-bottom:10px;">
-          <div style="background:#ffffff;padding:7px 9px;border-radius:7px;border:1px solid var(--border);">
-            <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Arrangement</div>
-            <button type="button" id="vmo-orient-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;" onclick="toggleVendorMergeOption('${jobId}', 'orientation')">
-              ${vmo.orientation === 'landscape' ? 'Side by Side' : 'Top &amp; Bottom'}
-            </button>
-          </div>
-          <div style="background:#ffffff;padding:7px 9px;border-radius:7px;border:1px solid var(--border);">
-            <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Page Margin</div>
-            <button type="button" id="vmo-margin-${jobId}" class="btn btn-xs btn-secondary" style="width:100%;" onclick="toggleVendorMergeOption('${jobId}', 'marginPt')">
-              ${vmo.marginPt === 0 ? 'Borderless (0)' : (vmo.marginPt <= 8 ? 'Tight (8pt)' : 'Normal (20pt)')}
-            </button>
-          </div>
-          <div style="background:#ffffff;padding:7px 9px;border-radius:7px;border:1px solid var(--border);">
-            <div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px;">Cut Border</div>
-            <button type="button" id="vmo-border-${jobId}" class="btn btn-xs ${vmo.drawBorder ? 'btn-primary' : 'btn-secondary'}" style="width:100%;" onclick="toggleVendorMergeOption('${jobId}', 'drawBorder')">
-              ${vmo.drawBorder ? 'Border On' : 'Border Off'}
-            </button>
-          </div>
-        </div>
-
-        <div style="display:flex;gap:8px;">
-          <button type="button" id="btn-merge-preview-${jobId}" class="btn btn-secondary btn-sm" style="flex:1;" onclick="runVendorMergeAction('${jobId}', 'preview')">
-            Preview Merged Sheet
-          </button>
-          <button type="button" id="btn-merge-print-${jobId}" class="btn btn-primary btn-sm" style="flex:1;" onclick="runVendorMergeAction('${jobId}', 'print')">
-            Print Merged Now
-          </button>
-        </div>
-      </div>` : ''}
     `;
 
     document.getElementById('job-modal-content').innerHTML = content;
@@ -1385,6 +1468,64 @@ function _renderJobsTable(tbody, jobs) {
 window.jobOverrides = window.jobOverrides || {};
 window.fileOverrides = window.fileOverrides || {};
 
+window.setJobPrinter = function(jobId, printerName) {
+  window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
+  window.jobOverrides[jobId].printerName = String(printerName || '');
+};
+
+window.setJobPaperSize = function(jobId, paperSize) {
+  window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
+  window.jobOverrides[jobId].paperSize = String(paperSize || 'A4');
+};
+
+window.setJobFitMode = function(jobId, fitMode) {
+  window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
+  window.jobOverrides[jobId].fitMode = String(fitMode || 'fit');
+};
+
+window.toggleJobAutoEnhance = function(jobId) {
+  window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
+  const cur = window.jobOverrides[jobId].autoEnhance !== false;
+  const next = !cur;
+  window.jobOverrides[jobId].autoEnhance = next;
+  const btn = document.getElementById(`override-enhance-${jobId}`);
+  if (btn) {
+    btn.className = `btn btn-xs ${next ? 'btn-primary' : 'btn-secondary'}`;
+    btn.innerText = next ? 'Auto-Enhance ON' : 'Original Raw';
+  }
+};
+
+window.applyGlobalColorToJob = function(jobId, mode, fileCount) {
+  window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
+  window.jobOverrides[jobId].colorMode = mode;
+  window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
+  for (let idx = 0; idx < (fileCount || 0); idx++) {
+    window.fileOverrides[jobId][idx] = window.fileOverrides[jobId][idx] || {};
+    window.fileOverrides[jobId][idx].colorMode = mode;
+    const btn = document.getElementById(`file-color-${jobId}-${idx}`);
+    if (btn) {
+      btn.className = `btn btn-xs ${mode === 'color' ? 'btn-primary' : 'btn-secondary'}`;
+      btn.innerText = mode === 'color' ? 'Full Color' : 'B&W';
+    }
+  }
+};
+
+window.adjustJobGlobalCopies = function(jobId, delta, fileCount) {
+  window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
+  const cur = Number(window.jobOverrides[jobId].globalCopies) || 1;
+  const next = Math.max(1, Math.min(50, cur + delta));
+  window.jobOverrides[jobId].globalCopies = next;
+  const lbl = document.getElementById(`override-global-copies-${jobId}`);
+  if (lbl) lbl.innerText = String(next);
+  window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
+  for (let idx = 0; idx < (fileCount || 0); idx++) {
+    window.fileOverrides[jobId][idx] = window.fileOverrides[jobId][idx] || {};
+    window.fileOverrides[jobId][idx].copies = next;
+    const el = document.getElementById(`file-copies-${jobId}-${idx}`);
+    if (el) el.innerText = `${next} ${next === 1 ? 'copy' : 'copies'}`;
+  }
+};
+
 window.toggleJobDuplex = function(jobId) {
   window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
   let cur = window.jobOverrides[jobId].duplexMode;
@@ -1619,6 +1760,7 @@ function _applyFileOverrides(jobId, files) {
   return (files || []).map((f, idx) => {
     const ov = fOverrides[idx] || {};
     return {
+      origIdx: idx,
       url: f.downloadUrl,
       filename: f.originalFilename,
       pageRange: ov.pageRange !== undefined ? ov.pageRange : f.pageRange,
@@ -1742,6 +1884,8 @@ async function loadQR() {
 
   const img = document.getElementById('qr-image');
   const fallbackUrl = `${config.serverUrl}/shop/${config.shopSlug}`;
+  const usernameEl = document.getElementById('qr-username-input');
+  if (usernameEl) usernameEl.value = '@' + (config.shopSlug || 'default');
 
   // Instant render from memory cache if available for this shop
   if (_cachedQrData && _cachedQrData.shopSlug === config.shopSlug) {
@@ -1781,21 +1925,127 @@ function printCounterPoster() {
   const qrSrc = document.getElementById('qr-image').src;
   const link  = document.getElementById('qr-link-input').value;
   const shop  = config.shopName || 'QrPrintDesk Counter';
+  const slugHandle = '@' + (config.shopSlug || 'default');
   const win   = window.open('about:blank', '_blank', 'width=820,height=1000');
   if (!win) { window.electronAPI.openExternal(link); return; }
-  win.document.write(`<!DOCTYPE html><html><head><title>${shop}</title>
-<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,sans-serif;background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:32px}.poster{border:3px solid #1e293b;border-radius:24px;padding:48px 40px;max-width:560px;width:100%;text-align:center}h1{font-size:32px;font-weight:800;color:#0f172a;margin-bottom:6px}h2{font-size:15px;font-weight:500;color:#2563eb;margin-bottom:28px}img.qr{width:280px;height:280px;border:2px solid #e2e8f0;border-radius:12px;padding:8px}.steps{margin:24px 0;text-align:left}.step{display:flex;align-items:center;gap:12px;padding:8px 0;font-size:15px;color:#334155;border-bottom:1px solid #f1f5f9}.step-num{background:#2563eb;color:#fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}.url{font-size:12px;color:#64748b;font-family:monospace;margin-top:20px;word-break:break-all}@media print{body{padding:0}}</style>
+  win.document.write(`<!DOCTYPE html><html><head><title>${escHtml(shop)}</title>
+<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,sans-serif;background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:32px}.poster{border:3px solid #1e293b;border-radius:24px;padding:44px 36px;max-width:560px;width:100%;text-align:center}h1{font-size:32px;font-weight:800;color:#0f172a;margin-bottom:6px}h2{font-size:15px;font-weight:500;color:#2563eb;margin-bottom:14px}.handle{display:inline-block;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:6px 16px;border-radius:999px;font-size:15px;font-weight:800;margin-bottom:22px;font-family:monospace}img.qr{width:280px;height:280px;border:2px solid #e2e8f0;border-radius:12px;padding:8px}.steps{margin:24px 0;text-align:left}.step{display:flex;align-items:center;gap:12px;padding:8px 0;font-size:15px;color:#334155;border-bottom:1px solid #f1f5f9}.step-num{background:#2563eb;color:#fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}.url{font-size:12px;color:#64748b;font-family:monospace;margin-top:20px;word-break:break-all}@media print{body{padding:0}}</style>
 </head><body><div class="poster">
-<h1>${shop}</h1><h2>Instant Self-Service Cloud Printing</h2>
-<img class="qr" src="${qrSrc}" />
+<h1>${escHtml(shop)}</h1><h2>Instant Counter Self-Service Printing</h2>
+<div class="handle">Store Username: ${escHtml(slugHandle)}</div>
+<div><img class="qr" src="${qrSrc}" /></div>
 <div class="steps">
-  <div class="step"><span class="step-num">1</span>Open Camera on your mobile phone</div>
-  <div class="step"><span class="step-num">2</span>Scan QR code to open our print store</div>
-  <div class="step"><span class="step-num">3</span>Upload your files, choose options & pay</div>
-  <div class="step"><span class="step-num">4</span>Collect fresh prints at the counter!</div>
+  <div class="step"><span class="step-num">1</span>Scan QR with phone camera or QrPrintDesk Share App</div>
+  <div class="step"><span class="step-num">2</span>Choose PDF, Photos or ID Card to print</div>
+  <div class="step"><span class="step-num">3</span>Pick B&amp;W / Color, copies &amp; get Pickup Code</div>
+  <div class="step"><span class="step-num">4</span>Collect fresh prints &amp; pay at counter!</div>
 </div>
-<div class="url">${link}</div>
+<div class="url">${escHtml(link)}</div>
 </div><script>window.onload=function(){window.print()}<\/script></body></html>`);
+}
+
+function downloadCounterPoster() {
+  const qrImg = document.getElementById('qr-image');
+  if (!qrImg || !qrImg.src || !qrImg.complete) {
+    showToast('Wait for QR image to load before downloading poster.', 'error');
+    return;
+  }
+  const shop = config.shopName || 'QrPrintDesk Counter';
+  const slug = config.shopSlug || 'default';
+  const slugHandle = '@' + slug;
+  const link = document.getElementById('qr-link-input')?.value || `${config.serverUrl}/shop/${slug}`;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 1640;
+  const ctx = canvas.getContext('2d');
+
+  // White background & rounded outer poster card
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.roundRect(56, 56, 1088, 1528, 44);
+  ctx.fill();
+  ctx.stroke();
+
+  // Blue top header band
+  ctx.fillStyle = '#1d4ed8';
+  ctx.beginPath();
+  ctx.roundRect(56, 56, 1088, 250, [44, 44, 0, 0]);
+  ctx.fill();
+
+  // Shop name & subtitle
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 54px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(shop.slice(0, 28), 600, 165);
+  ctx.fillStyle = '#dbeafe';
+  ctx.font = '600 28px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('Instant Self-Service Counter Printing', 600, 228);
+
+  // @slug badge
+  ctx.fillStyle = '#eff6ff';
+  ctx.strokeStyle = '#93c5fd';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(350, 340, 500, 66, 33);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#1e40af';
+  ctx.font = 'bold 30px Consolas, monospace';
+  ctx.fillText(`Username: ${slugHandle}`, 600, 383);
+
+  // QR Frame & QR Image
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(330, 440, 540, 540, 28);
+  ctx.fill();
+  ctx.stroke();
+  ctx.drawImage(qrImg, 360, 470, 480, 480);
+
+  // 4 Simple Steps
+  const steps = [
+    '1. Scan QR with Phone Camera or Android Share App',
+    '2. Pick PDFs, Photos or ID Cards straight from WhatsApp',
+    '3. Select B&W / Color, Copies & get your Pickup Code',
+    '4. Collect your fresh prints & pay directly at counter'
+  ];
+  ctx.textAlign = 'left';
+  let sy = 1075;
+  steps.forEach((step) => {
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(120, sy - 44, 960, 72, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '600 27px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(step, 152, sy + 2);
+    sy += 92;
+  });
+
+  // Store URL Footer
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#64748b';
+  ctx.font = '600 24px Consolas, monospace';
+  ctx.fillText(link, 600, 1510);
+
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = `QrPrintDesk_Poster_${slug}.png`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  showToast(`Poster downloaded: QrPrintDesk_Poster_${slug}.png`, 'success');
 }
 
 //  Printers 
@@ -1946,12 +2196,14 @@ async function loadSettingsFromServer() {
         document.getElementById('settings-duplex-discount').value = (p.duplexDiscountPaise / 100).toFixed(2);
       }
 
-      document.getElementById('settings-require-name').checked = data.shop.requireCustomerName === true;
+      if (document.getElementById('settings-require-name')) {
+        document.getElementById('settings-require-name').checked = data.shop.requireCustomerName === true;
+      }
       if (document.getElementById('settings-pay-counter')) {
         document.getElementById('settings-pay-counter').checked = data.shop.payAtCounter !== false;
       }
-      if (document.getElementById('settings-enable-online')) {
-        document.getElementById('settings-enable-online').checked = data.shop.enableOnlinePayment === true;
+      if (document.getElementById('settings-pac-autoprint')) {
+        document.getElementById('settings-pac-autoprint').checked = config.pacAutoPrint === true;
       }
 
       if (data.shop.printOptions) {
@@ -1960,18 +2212,15 @@ async function loadSettingsFromServer() {
         setCheck('opt-allow-color',         po.allowColor);
         setCheck('opt-allow-simplex',       po.allowSimplex);
         setCheck('opt-allow-duplex-long',   po.allowDuplexLong);
-        setCheck('opt-allow-duplex-short',  po.allowDuplexShort);
-        setCheck('opt-allow-portrait',      po.allowPortrait);
-        setCheck('opt-allow-landscape',     po.allowLandscape);
         setCheck('opt-allow-2on1',          po.allow2on1);
-        setSelectVal('opt-default-color',       po.defaultColorMode);
-        setSelectVal('opt-default-duplex',      po.defaultDuplex);
-        setSelectVal('opt-default-orientation', po.defaultOrientation);
-        if (po.maxCopies) document.getElementById('settings-max-copies').value = po.maxCopies;
+        setSelectVal('opt-default-color',   po.defaultColorMode);
+        setSelectVal('opt-default-duplex',  po.defaultDuplex);
+        if (po.maxCopies && document.getElementById('settings-max-copies')) {
+          document.getElementById('settings-max-copies').value = po.maxCopies;
+        }
       }
     }
   } catch (e) { console.error('Load settings failed:', e); }
-  loadEasySplitDetails();
   loadPrinters();
 }
 
@@ -1989,35 +2238,41 @@ async function saveSettings() {
   const btn = document.getElementById('save-settings-btn');
   btn.disabled = true; btn.innerText = 'Saving...';
 
-  config.printerName = document.getElementById('settings-printer-select').value;
-  config.serverUrl   = document.getElementById('settings-server-url').value.trim();
-  config.autoEnhance = document.getElementById('settings-auto-enhance').checked;
-  config.soundAlert  = document.getElementById('settings-sound-alert').checked;
+  config.printerName = document.getElementById('settings-printer-select')?.value || '';
+  config.serverUrl   = document.getElementById('settings-server-url')?.value.trim() || config.serverUrl;
+  config.autoEnhance = document.getElementById('settings-auto-enhance')?.checked !== false;
+  config.soundAlert  = document.getElementById('settings-sound-alert')?.checked !== false;
 
-  const pacModeEl = document.getElementById('settings-pay-at-counter');
-  const pacAutoEl = document.getElementById('settings-pac-autoprint');
-  if (pacModeEl) config.payAtCounter = pacModeEl.checked;
-  if (pacAutoEl) config.pacAutoPrint = pacAutoEl.checked;
+  const payCounterEl = document.getElementById('settings-pay-counter');
+  const pacAutoEl    = document.getElementById('settings-pac-autoprint');
+  if (payCounterEl) config.payAtCounter = payCounterEl.checked;
+  if (pacAutoEl)    config.pacAutoPrint = pacAutoEl.checked;
 
-  const bwPrice       = parseFloat(document.getElementById('settings-bw-price').value)       || 1.5;
-  const colorPrice    = parseFloat(document.getElementById('settings-color-price').value)     || 5.0;
-  const duplexDisc    = parseFloat(document.getElementById('settings-duplex-discount').value) || 0;
-  const maxCopies     = parseInt(document.getElementById('settings-max-copies').value)        || 10;
-  const requireName   = document.getElementById('settings-require-name').checked;
+  const bwPrice       = parseFloat(document.getElementById('settings-bw-price')?.value)       || 1.5;
+  const colorPrice    = parseFloat(document.getElementById('settings-color-price')?.value)     || 5.0;
+  const duplexDisc    = parseFloat(document.getElementById('settings-duplex-discount')?.value) || 0;
+  const maxCopies     = parseInt(document.getElementById('settings-max-copies')?.value)        || 10;
+  const requireName   = document.getElementById('settings-require-name')?.checked === true;
+
+  const allowBW         = document.getElementById('opt-allow-bw')?.checked !== false;
+  const allowColor      = document.getElementById('opt-allow-color')?.checked !== false;
+  const allowSimplex    = document.getElementById('opt-allow-simplex')?.checked !== false;
+  const allowDuplexLong = document.getElementById('opt-allow-duplex-long')?.checked !== false;
+  const allow2on1       = document.getElementById('opt-allow-2on1')?.checked !== false;
 
   const printOptions = {
-    allowBW:            document.getElementById('opt-allow-bw').checked,
-    allowColor:         document.getElementById('opt-allow-color').checked,
-    allowSimplex:       document.getElementById('opt-allow-simplex').checked,
-    allowDuplexLong:    document.getElementById('opt-allow-duplex-long').checked,
-    allowDuplexShort:   document.getElementById('opt-allow-duplex-short').checked,
-    allowPortrait:      document.getElementById('opt-allow-portrait').checked,
-    allowLandscape:     document.getElementById('opt-allow-landscape').checked,
-    allow2on1:          document.getElementById('opt-allow-2on1').checked,
-    defaultColorMode:   document.getElementById('opt-default-color').value,
-    defaultDuplex:      document.getElementById('opt-default-duplex').value,
-    defaultOrientation: document.getElementById('opt-default-orientation').value,
-    defaultPagesPerSheet: document.getElementById('opt-allow-2on1').checked ? 1 : 1,
+    allowBW,
+    allowColor,
+    allowSimplex,
+    allowDuplexLong,
+    allowDuplexShort:   false,
+    allowPortrait:      true,
+    allowLandscape:     true,
+    allow2on1,
+    defaultColorMode:   document.getElementById('opt-default-color')?.value || 'monochrome',
+    defaultDuplex:      document.getElementById('opt-default-duplex')?.value || 'simplex',
+    defaultOrientation: 'portrait',
+    defaultPagesPerSheet: 1,
     maxCopies,
   };
 
@@ -2025,8 +2280,8 @@ async function saveSettings() {
     alert('At least one color mode (B&W or Color) must be enabled.');
     btn.disabled = false; btn.innerText = 'Save All Settings'; return;
   }
-  if (!printOptions.allowSimplex && !printOptions.allowDuplexLong && !printOptions.allowDuplexShort) {
-    alert('At least one duplex mode must be enabled.');
+  if (!printOptions.allowSimplex && !printOptions.allowDuplexLong) {
+    alert('At least one sides mode (Single Side or Both Sides) must be enabled.');
     btn.disabled = false; btn.innerText = 'Save All Settings'; return;
   }
 
@@ -2046,8 +2301,8 @@ async function saveSettings() {
         colorPerPagePaise:   Math.round(colorPrice * 100),
         duplexDiscountPaise: Math.round(duplexDisc * 100),
         requireCustomerName: requireName,
-        payAtCounter:        document.getElementById('settings-pay-counter') ? document.getElementById('settings-pay-counter').checked : true,
-        enableOnlinePayment: document.getElementById('settings-enable-online') ? document.getElementById('settings-enable-online').checked : false,
+        payAtCounter:        payCounterEl ? payCounterEl.checked : true,
+        enableOnlinePayment: false,
         printOptions
       })
     });
@@ -2060,7 +2315,6 @@ async function saveSettings() {
       config.shopSlug = resData.shop.slug;
     }
     await window.electronAPI.saveConfig(config);
-    await saveEasySplitDetails();
     applyConfigUI();
     loadQR();
     showToast('Settings & Store URL saved!', 'success');
@@ -2069,67 +2323,6 @@ async function saveSettings() {
     showToast(`[ERROR] Save failed: ${err.message}`, 'error');
   } finally {
     btn.disabled = false; btn.innerText = 'Save All Settings';
-  }
-}
-
-async function loadEasySplitDetails() {
-  try {
-    const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
-    // 5-min cache  bank details don't change often
-    const data = await apiFetch('easysplit', `${config.serverUrl}/api/vendor/easy-split`, { headers: hdr }, CACHE_TTL.easysplit);
-    const statusBadge = document.getElementById('desktop-easysplit-status');
-    const cutEl   = document.getElementById('desktop-easysplit-cut');
-    const shareEl = document.getElementById('desktop-vendor-share');
-
-    if (cutEl)   cutEl.textContent   = `${data.commissionPercent}%`;
-    if (shareEl) shareEl.textContent = `${data.vendorSharePercent}%`;
-
-    if (data.status === 'ACTIVE' && data.bankDetails) {
-      if (statusBadge) {
-        statusBadge.textContent = 'ACTIVE [AUTO-PAYOUTS ON]';
-        statusBadge.style.background = '#dcfce7';
-        statusBadge.style.color = '#15803d';
-      }
-      if (document.getElementById('desktop-bank-holder'))  document.getElementById('desktop-bank-holder').value  = data.bankDetails.accountHolder || '';
-      if (document.getElementById('desktop-bank-account')) document.getElementById('desktop-bank-account').value = data.bankDetails.accountNumber || '';
-      if (document.getElementById('desktop-bank-ifsc'))    document.getElementById('desktop-bank-ifsc').value    = data.bankDetails.ifsc || '';
-      if (document.getElementById('desktop-bank-upi'))     document.getElementById('desktop-bank-upi').value     = data.bankDetails.upiId || '';
-    } else {
-      if (statusBadge) {
-        statusBadge.textContent = 'NOT CONNECTED';
-        statusBadge.style.background = '#fee2e2';
-        statusBadge.style.color = '#ef4444';
-      }
-    }
-  } catch (e) {
-    console.error('Failed to load Easy Split details:', e);
-  }
-}
-
-async function saveEasySplitDetails() {
-  const holder = document.getElementById('desktop-bank-holder')?.value.trim();
-  const account = document.getElementById('desktop-bank-account')?.value.trim();
-  const ifsc = document.getElementById('desktop-bank-ifsc')?.value.trim();
-  const upiId = document.getElementById('desktop-bank-upi')?.value.trim();
-
-  if (account && ifsc && holder) {
-    try {
-      const res = await fetch(`${config.serverUrl}/api/vendor/easy-split/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${config.agentToken}` },
-        body: JSON.stringify({ accountHolder: holder, accountNumber: account, ifsc, upiId })
-      });
-      if (res.ok) {
-        const statusBadge = document.getElementById('desktop-easysplit-status');
-        if (statusBadge) {
-          statusBadge.textContent = 'ACTIVE [AUTO-PAYOUTS ON]';
-          statusBadge.style.background = '#dcfce7';
-          statusBadge.style.color = '#15803d';
-        }
-      }
-    } catch (e) {
-      console.warn('Easy split update failed:', e);
-    }
   }
 }
 
@@ -2357,28 +2550,9 @@ function escHtml(str) {
 }
 
 // 
-// FINANCES, DETAILED ANALYTICS & EASY SPLIT MODULE
+// SHOP ANALYTICS MODULE
 // 
-let currentFinSubTab = 'analytics';
 let currentAnalyticsPeriod = 'today';
-
-window.switchFinSubTab = function(sub) {
-  currentFinSubTab = sub;
-  document.querySelectorAll('.fin-subnav-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.getAttribute('data-sub') === sub);
-  });
-  document.querySelectorAll('.fin-view-panel').forEach(p => {
-    p.classList.toggle('active', p.id === `fin-panel-${sub}`);
-  });
-
-  if (sub === 'analytics') loadAnalytics(currentAnalyticsPeriod);
-  if (sub === 'transactions') {
-    loadEasySplitEarnings();
-    loadTransactions();
-    loadSettlements();
-  }
-  if (sub === 'easysplit') loadEasySplitDetails();
-};
 
 window.changeAnalyticsPeriod = function(period) {
   currentAnalyticsPeriod = period;
@@ -2386,10 +2560,6 @@ window.changeAnalyticsPeriod = function(period) {
     b.classList.toggle('active', b.getAttribute('data-period') === period);
   });
   loadAnalytics(period);
-};
-
-window.loadFinancesPage = function() {
-  switchFinSubTab(currentFinSubTab);
 };
 
 async function loadAnalytics(period = 'today') {
@@ -2410,7 +2580,7 @@ async function loadAnalytics(period = 'today') {
     const elVelocity = document.getElementById('fin-velocity');
     const elRepeat = document.getElementById('fin-repeat-customers');
 
-    if (elNet) elNet.innerText = `Rs.${s.vendorShareRupees || '0.00'}`;
+    if (elNet) elNet.innerText = `Rs.${s.grossRupees || '0.00'}`;
     if (elGross) elGross.innerText = `Rs.${s.grossRupees || '0.00'}`;
     if (elOrders) elOrders.innerText = s.totalOrders || 0;
     if (elAvg) elAvg.innerText = `Rs.${s.avgOrderRupees || '0.00'}`;
@@ -2512,7 +2682,7 @@ async function loadAnalytics(period = 'today') {
             <td><strong style="color:#0f172a;">${r.orders}</strong> orders</td>
             <td><strong style="color:#6366f1;">${r.totalPages || 0}</strong> pg</td>
             <td>Rs.${r.grossRupees}</td>
-            <td style="color:#16a34a;font-weight:700;">Rs.${r.vendorShareRupees}</td>
+            <td style="color:#16a34a;font-weight:700;">Rs.${r.grossRupees}</td>
           </tr>
         `).join('');
       }
@@ -2535,7 +2705,7 @@ async function loadAnalytics(period = 'today') {
               <td style="color:#475569;">${m.bwPages}</td>
               <td style="color:#2563eb;">${m.colorPages}</td>
               <td>Rs.${m.grossRupees}</td>
-              <td style="color:#16a34a;font-weight:700;">Rs.${m.vendorShareRupees}</td>
+              <td style="color:#16a34a;font-weight:700;">Rs.${m.grossRupees}</td>
             </tr>
           `).join('');
         }
@@ -2547,280 +2717,6 @@ async function loadAnalytics(period = 'today') {
     console.error('loadAnalytics error:', err);
   }
 }
-
-async function loadEasySplitEarnings() {
-  if (!config?.agentToken) return;
-  const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
-
-  try {
-    const data = await apiFetch('easysplit:earnings', `${config.serverUrl}/api/vendor/easy-split/earnings`, { headers: hdr }, 15000);
-    if (!data) return;
-
-    const elPending = document.getElementById('fin-pending-settlement');
-    const elSettled = document.getElementById('fin-settled-to-bank');
-    const elTotal = document.getElementById('fin-total-alltime');
-
-    if (elPending) elPending.innerText = `Rs.${data.pendingSettlementRupees || '0.00'}`;
-    if (elSettled) elSettled.innerText = `Rs.${data.settledToBankRupees || '0.00'}`;
-    if (elTotal) elTotal.innerText = `Rs.${data.totalEarningsRupees || '0.00'}`;
-  } catch (err) {
-    console.error('loadEasySplitEarnings error:', err);
-  }
-}
-
-window.loadTransactions = async function(force = false) {
-  if (!config?.agentToken) return;
-  const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
-  const tbody = document.getElementById('fin-transactions-tbody');
-  if (force && tbody) tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--text-dim);">Refreshing transactions...</td></tr>';
-
-  try {
-    const ttl = force ? 0 : 30000;
-    const data = await apiFetch('transactions', `${config.serverUrl}/api/vendor/transactions?limit=40`, { headers: hdr }, ttl);
-    const txns = data?.transactions || [];
-
-    if (!tbody) return;
-    if (txns.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-dim);padding:30px;">No transactions found in ledger yet.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = txns.map(t => {
-      const dt = t.date ? new Date(t.date).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : '-';
-      const settledBadge = t.settled
-        ? '<span class="badge completed">SETTLED</span>'
-        : '<span class="badge queued" title="Scheduled for T+1 morning payout">T+1 PENDING</span>';
-
-      return `<tr>
-        <td><span class="pickup-badge">${escHtml(t.pickupCode || '-')}</span></td>
-        <td><code style="font-size:11px;">${t.orderId ? t.orderId.substring(0, 14) : '-'}</code></td>
-        <td style="font-weight:600;">${escHtml(t.customerName)}</td>
-        <td>${t.pageCount} p. (${t.colorMode === 'color' ? 'Color' : 'BW'})</td>
-        <td>Rs.${t.grossRupees}</td>
-        <td style="color:var(--text-muted);">Rs.${t.platformFeeRupees}</td>
-        <td style="font-weight:700;color:#16a34a;">Rs.${t.vendorShareRupees}</td>
-        <td style="font-size:11.5px;color:var(--text-dim);">${dt}</td>
-        <td>${settledBadge}</td>
-      </tr>`;
-    }).join('');
-  } catch (err) {
-    if (tbody) tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:#ef4444;padding:20px;">Failed to load transactions: ${err.message}</td></tr>`;
-  }
-};
-
-window.loadSettlements = async function(force = false) {
-  if (!config?.agentToken) return;
-  const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
-  const tbody = document.getElementById('fin-settlements-tbody');
-  if (force && tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--text-dim);">Refreshing payouts...</td></tr>';
-
-  try {
-    const ttl = force ? 0 : 30000;
-    const data = await apiFetch('settlements', `${config.serverUrl}/api/vendor/easy-split/settlements?limit=30`, { headers: hdr }, ttl);
-    const sets = data?.settlements || [];
-
-    if (!tbody) return;
-    if (sets.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-dim);padding:24px;">No automated bank transfers recorded yet. Payouts trigger automatically via T+1 schedule.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = sets.map(s => {
-      const dt = s.date ? new Date(s.date).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' }) : '-';
-      const st = (s.status || 'INITIATED').toLowerCase();
-      const badge = `<span class="badge ${st === 'success' ? 'completed' : st === 'failed' ? 'failed' : 'queued'}">${s.status}</span>`;
-
-      return `<tr>
-        <td><code style="font-size:11px;">${s.settlementId}</code></td>
-        <td style="font-weight:700;color:#16a34a;">Rs.${Number(s.amountRupees).toFixed(2)}</td>
-        <td><span style="font-family:monospace;font-size:12px;">${escHtml(s.transferRemark || 'Auto-payout T+1')}</span></td>
-        <td>${badge}</td>
-        <td style="font-size:11.5px;color:var(--text-dim);">${dt}</td>
-      </tr>`;
-    }).join('');
-  } catch (err) {
-    if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#ef4444;padding:16px;">Failed to load payouts: ${err.message}</td></tr>`;
-  }
-};
-
-async function loadEasySplitDetails() {
-  if (!config?.agentToken) return;
-  const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
-
-  try {
-    const data = await apiFetch('easysplit:info', `${config.serverUrl}/api/vendor/easy-split`, { headers: hdr }, 15000);
-    if (!data) return;
-
-    const b = data.bankDetails || {};
-    const k = data.kycDetails || {};
-    const docs = data.kycDocuments || {};
-
-    const elHolder = document.getElementById('es-holder');
-    const elAcc = document.getElementById('es-account');
-    const elAccConf = document.getElementById('es-account-confirm');
-    const elIfsc = document.getElementById('es-ifsc');
-    const elUpi = document.getElementById('es-upi');
-    const elPan = document.getElementById('es-pan');
-    const elType = document.getElementById('es-account-type');
-    const elGst = document.getElementById('es-gst');
-    const elBiz = document.getElementById('es-biz-name');
-
-    if (elHolder && b.accountHolder) elHolder.value = b.accountHolder;
-    if (elAcc && b.accountNumber) {
-      elAcc.value = b.accountNumber;
-      if (elAccConf) elAccConf.value = b.accountNumber;
-    }
-    if (elIfsc && b.ifsc) elIfsc.value = b.ifsc;
-    if (elUpi && b.upiId) elUpi.value = b.upiId;
-    if (elPan && k.pan) elPan.value = k.pan;
-    if (elType && k.accountType) elType.value = k.accountType;
-    if (elGst && k.gst) elGst.value = k.gst;
-    if (elBiz && k.businessName) elBiz.value = k.businessName;
-
-    // Status Banner
-    const isAct = data.status === 'ACTIVE';
-    const badge = document.getElementById('fin-es-badge');
-    const title = document.getElementById('fin-es-status-title');
-    const desc = document.getElementById('fin-es-status-desc');
-    const banner = document.getElementById('fin-es-status-banner');
-
-    if (badge) {
-      badge.className = `badge ${isAct ? 'completed' : 'queued'}`;
-      badge.innerText = data.status;
-    }
-    if (title) title.innerText = isAct ? 'Easy Split: ACTIVE (Auto-Payouts Enabled)' : 'Easy Split: PENDING VERIFICATION';
-    if (desc) {
-      desc.innerText = isAct
-        ? `95% of customer payments settle automatically to ${b.accountHolder || 'your account'} (A/C: ${b.accountNumber ? '****' + b.accountNumber.slice(-4) : '-'}, IFSC: ${b.ifsc || '-'}).`
-        : 'Please fill in your bank details and upload your KYC documents to activate automated payouts.';
-    }
-    if (banner) {
-      banner.style.background = isAct ? '#f0fdf4' : '#fffbeb';
-      banner.style.borderColor = isAct ? '#bbf7d0' : '#fde68a';
-    }
-
-    // Document statuses
-    if (docs.bank_proof) {
-      const lbl = document.getElementById('kyc-bank-label');
-      const st = document.getElementById('kyc-bank-status');
-      if (lbl) lbl.innerText = `Uploaded: ${docs.bank_proof.filename}`;
-      if (st) {
-        st.style.display = 'block';
-        st.innerText = `[OK] Verified Passbook / Cheque (${Math.round(docs.bank_proof.size / 1024)} KB)`;
-      }
-    }
-    if (docs.pan_card) {
-      const lbl = document.getElementById('kyc-pan-label');
-      const st = document.getElementById('kyc-pan-status');
-      if (lbl) lbl.innerText = `Uploaded: ${docs.pan_card.filename}`;
-      if (st) {
-        st.style.display = 'block';
-        st.innerText = `[OK] Verified PAN Card (${Math.round(docs.pan_card.size / 1024)} KB)`;
-      }
-    }
-  } catch (err) {
-    console.error('loadEasySplitDetails error:', err);
-  }
-}
-
-window.saveEasySplitKYC = async function() {
-  const holder = document.getElementById('es-holder')?.value.trim();
-  const acc = document.getElementById('es-account')?.value.trim();
-  const accConf = document.getElementById('es-account-confirm')?.value.trim();
-  const ifsc = document.getElementById('es-ifsc')?.value.trim().toUpperCase();
-  const upi = document.getElementById('es-upi')?.value.trim();
-  const pan = document.getElementById('es-pan')?.value.trim().toUpperCase();
-  const accountType = document.getElementById('es-account-type')?.value;
-  const gst = document.getElementById('es-gst')?.value.trim().toUpperCase();
-  const businessName = document.getElementById('es-biz-name')?.value.trim();
-
-  if (!holder || !acc || !ifsc || !pan) {
-    showToast('Please fill in all required fields (Account Holder, Account No, IFSC, PAN).', 'error');
-    return;
-  }
-  if (acc !== accConf) {
-    showToast('Account numbers do not match. Please verify.', 'error');
-    return;
-  }
-  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
-    showToast('Invalid IFSC Code. Must be exactly 11 characters (e.g. SBIN0001234).', 'error');
-    return;
-  }
-  if (!/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(pan)) {
-    showToast('Invalid PAN format. Must be 10 characters (e.g. ABCDE1234F).', 'error');
-    return;
-  }
-
-  const btn = document.getElementById('fin-save-kyc-btn');
-  if (btn) {
-    btn.disabled = true;
-    btn.innerText = 'Connecting with Cashfree...';
-  }
-
-  try {
-    const res = await fetch(`${config.serverUrl}/api/vendor/easy-split/register`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${config.agentToken}`
-      },
-      body: JSON.stringify({
-        accountHolder: holder,
-        accountNumber: acc,
-        ifsc,
-        upiId: upi || undefined,
-        pan,
-        accountType: accountType || 'INDIVIDUAL',
-        businessName: businessName || holder,
-        gst: gst || undefined
-      })
-    });
-
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to save bank details');
-
-    invalidateCache('easysplit:info', 'easysplit:earnings');
-    showToast('Bank details connected and verified with Cashfree Easy Split!', 'success');
-    loadEasySplitDetails();
-  } catch (err) {
-    showToast(`[ERROR] Registration Error: ${err.message}`, 'error');
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerText = 'Save & Verify with Cashfree Easy Split';
-    }
-  }
-};
-
-window.uploadKYCDocument = async function(docType, inputEl) {
-  if (!inputEl?.files || inputEl.files.length === 0) return;
-  const file = inputEl.files[0];
-
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('docType', docType);
-
-  showToast(`Uploading ${docType.replace('_', ' ')}...`, 'info');
-
-  try {
-    const res = await fetch(`${config.serverUrl}/api/vendor/easy-split/upload-kyc`, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${config.agentToken}`
-      },
-      body: formData
-    });
-
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Upload failed');
-
-    showToast(`[OK] ${data.message || 'Document uploaded successfully!'}`, 'success');
-    invalidateCache('easysplit:info');
-    loadEasySplitDetails();
-  } catch (err) {
-    showToast(`[ERROR] Document Upload Error: ${err.message}`, 'error');
-  }
-};
 
 // ── Subscription & Billing Quota ──────────────────────────────────────────
 async function loadSubscriptionFromServer(force = false) {
@@ -2866,27 +2762,74 @@ async function loadSubscriptionFromServer(force = false) {
       usageTextEl.textContent = `${sub.ordersThisMonth || 0} / ${limitStr} orders (${usagePct}%)`;
     }
 
-    // Stat tiles
+    // 5 Stat Tiles: Used, Remaining, Monthly Limit, Total Billed, Days Left
     const statUsed = document.getElementById('sub-stat-used');
     if (statUsed) statUsed.textContent = `${sub.ordersThisMonth || 0} Orders`;
-
-    const statLimit = document.getElementById('sub-stat-limit');
-    if (statLimit) statLimit.textContent = sub.monthlyOrderLimit >= 999999 ? 'Unlimited' : `${sub.monthlyOrderLimit} Orders`;
 
     const statRemaining = document.getElementById('sub-stat-remaining');
     if (statRemaining) {
       if (sub.monthlyOrderLimit >= 999999) {
         statRemaining.textContent = 'Unlimited';
       } else {
-        const remaining = Math.max(0, sub.monthlyOrderLimit - (sub.ordersThisMonth || 0));
+        const remaining = data.remainingOrders !== undefined
+          ? data.remainingOrders
+          : Math.max(0, sub.monthlyOrderLimit - (sub.ordersThisMonth || 0));
         statRemaining.textContent = `${remaining} Prints`;
       }
     }
 
-    const statGrace = document.getElementById('sub-stat-grace');
-    if (statGrace) {
+    const statLimit = document.getElementById('sub-stat-limit');
+    if (statLimit) statLimit.textContent = sub.monthlyOrderLimit >= 999999 ? 'Unlimited' : `${sub.monthlyOrderLimit} Orders`;
+
+    const statTotalBilled = document.getElementById('sub-stat-total-billed');
+    if (statTotalBilled) {
+      statTotalBilled.textContent = `Rs. ${data.totalBilledRupees ?? 0}`;
+    }
+
+    const statDaysLeft = document.getElementById('sub-stat-days-left');
+    if (statDaysLeft) {
+      const daysLeft = data.daysRemaining !== undefined ? data.daysRemaining : 0;
+      statDaysLeft.textContent = `${daysLeft} ${daysLeft === 1 ? 'Day' : 'Days'}`;
+    }
+
+    const gracePill = document.getElementById('sub-grace-pill');
+    if (gracePill) {
       const grace = sub.graceOrdersAllowed ?? 10;
-      statGrace.textContent = `+${grace} Prints`;
+      gracePill.textContent = `Grace Buffer: +${grace} prints`;
+    }
+
+    const renewalNote = document.getElementById('sub-renewal-note');
+    if (renewalNote) {
+      const expStr = sub.currentPeriodEnd
+        ? new Date(sub.currentPeriodEnd).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : '';
+      renewalNote.textContent = expStr
+        ? `Current cycle active until ${expStr} · Quota resets on the 1st of every month.`
+        : 'Monthly order counter resets automatically on the 1st of every month.';
+    }
+
+    // Billing & Plan Purchase History Table
+    const billingTbody = document.getElementById('sub-billing-tbody');
+    if (billingTbody) {
+      const history = Array.isArray(data.billingHistory) ? data.billingHistory : [];
+      if (history.length === 0) {
+        billingTbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);padding:20px;">No billing records yet.</td></tr>';
+      } else {
+        billingTbody.innerHTML = history.map(h => {
+          const dt = h.date ? new Date(h.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+          const exp = h.validUntil ? new Date(h.validUntil).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+          const amt = Number(h.amountRupees || 0);
+          const statusColor = (h.status || '').toUpperCase() === 'PAID' ? '#16a34a' : '#2563eb';
+          return `<tr>
+            <td style="font-size:12px;">${escHtml(dt)}</td>
+            <td style="font-weight:700;color:#0f172a;">${escHtml(h.planName || h.plan || '-')}</td>
+            <td style="text-transform:capitalize;font-size:12px;">${escHtml(h.billingCycle || 'monthly')}</td>
+            <td style="font-weight:700;color:#0f172a;">Rs. ${amt}</td>
+            <td style="font-size:12px;color:var(--text-muted);">${escHtml(exp)}</td>
+            <td><span class="badge" style="background:#f1f5f9;color:${statusColor};font-weight:700;">${escHtml(h.status || 'ACTIVE')}</span></td>
+          </tr>`;
+        }).join('');
+      }
     }
 
     // Quota alert banner
