@@ -503,34 +503,53 @@ ipcMain.on('window-maximize', () => {
 });
 ipcMain.on('window-close', () => { if (mainWindow) mainWindow.close(); });
 
-// Helper: Download file with redirect following
+// Helper: Download file atomically (write to temp file then rename) with redirect following
 function downloadFile(url, dest, maxRedirects) {
   if (maxRedirects === undefined) maxRedirects = 5;
   return new Promise((resolve, reject) => {
     if (maxRedirects < 0) return reject(new Error('Too many redirects'));
-    const file = fs.createWriteStream(dest);
+    const tmpDest = `${dest}.tmp.${process.pid}.${Date.now()}`;
+    const file = fs.createWriteStream(tmpDest);
+    const cleanupTmp = () => {
+      try { if (fs.existsSync(tmpDest)) fs.unlinkSync(tmpDest); } catch (_) {}
+    };
     const client = url.startsWith('https') ? https : http;
     client.get(url, (response) => {
       if (response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
         file.close(() => {
+          cleanupTmp();
           downloadFile(response.headers.location, dest, maxRedirects - 1).then(resolve).catch(reject);
         });
         return;
       }
       if (response.statusCode !== 200) {
         file.close(() => {
-          fs.unlink(dest, () => {});
+          cleanupTmp();
           reject(new Error(`Download failed: HTTP ${response.statusCode}`));
         });
         return;
       }
       response.pipe(file);
       file.on('finish', () => {
-        file.close(() => resolve(dest));
+        file.close(() => {
+          try {
+            fs.renameSync(tmpDest, dest);
+            resolve(dest);
+          } catch (renameErr) {
+            cleanupTmp();
+            reject(renameErr);
+          }
+        });
+      });
+      file.on('error', (err) => {
+        file.close(() => {
+          cleanupTmp();
+          reject(err);
+        });
       });
     }).on('error', (err) => {
       file.close(() => {
-        fs.unlink(dest, () => {});
+        cleanupTmp();
         reject(err);
       });
     });

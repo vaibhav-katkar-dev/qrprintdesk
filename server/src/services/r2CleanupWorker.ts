@@ -1,5 +1,7 @@
 import { Db } from 'mongodb';
-import { deleteR2Object } from './r2.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { deleteR2Object, LOCAL_STORAGE_DIR } from './r2.js';
 import { OrderDocument, JobState } from '../types.js';
 
 export class R2CleanupWorker {
@@ -80,6 +82,23 @@ export class R2CleanupWorker {
           cleanedCount++;
         }
       }
+
+      // Purge abandoned chunk upload folders older than 2 hours
+      try {
+        const chunksRoot = path.join(LOCAL_STORAGE_DIR, '_chunks');
+        if (fs.existsSync(chunksRoot)) {
+          const dirs = await fs.promises.readdir(chunksRoot, { withFileTypes: true });
+          const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+          for (const d of dirs) {
+            if (!d.isDirectory()) continue;
+            const fullDir = path.join(chunksRoot, d.name);
+            const st = await fs.promises.stat(fullDir).catch(() => null);
+            if (st && st.mtimeMs < cutoff) {
+              await fs.promises.rm(fullDir, { recursive: true, force: true }).catch(() => {});
+            }
+          }
+        }
+      } catch (_) {}
 
       return { scanned: expiredOrders.length, cleaned: cleanedCount };
     } catch (err) {

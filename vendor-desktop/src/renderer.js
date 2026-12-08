@@ -440,8 +440,12 @@ function initWebSocket() {
           const shouldAutoPrint = config.autoPrint && (!isPayAtCounterJob || config.pacAutoPrint === true);
           if (shouldAutoPrint) {
             handleAutoPrint(msg.id); // non-blocking: queued in FIFO
-          } else if (isPayAtCounterJob && !config.pacAutoPrint) {
-            logPrinterActivity(`Pay-at-counter order #${shortId} held for manual print (cash verification)`, 'orange');
+          } else {
+            if (isPayAtCounterJob && !config.pacAutoPrint) {
+              logPrinterActivity(`Pay-at-counter order #${shortId} held for manual print (pre-fetching files...)`, 'orange');
+            }
+            // Background pre-download on arrival so View/Print clicks happen instantaneously with 0 wait
+            preArriveCacheJob(msg.id);
           }
           invalidateCache('jobs', 'dashboard');
           refreshDashboard(true);
@@ -653,6 +657,42 @@ async function testPrinterCommunication() {
   }
 }
 
+// Pre-Arrive Background File Caching (Zero-Wait View & Print)
+const _preArriveInFlight = new Set();
+const _preArriveDone = new Set();
+
+async function preArriveCacheJob(jobId) {
+  if (!jobId || !config?.agentToken || !window.electronAPI?.cacheJobFile) return;
+  if (_preArriveDone.has(jobId) || _preArriveInFlight.has(jobId)) return;
+  _preArriveInFlight.add(jobId);
+
+  try {
+    const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
+    const dlMeta = await apiFetch(
+      `dlurl:${jobId}`,
+      `${config.serverUrl}/api/agent/jobs/${jobId}/download-url?prefetch=1`,
+      { headers: hdr },
+      CACHE_TTL.dlurl
+    );
+    const files = Array.isArray(dlMeta?.files) ? dlMeta.files : [];
+    for (let idx = 0; idx < files.length; idx++) {
+      const f = files[idx];
+      if (!f || !f.downloadUrl) continue;
+      await window.electronAPI.cacheJobFile({
+        fileUrl: f.downloadUrl,
+        filename: f.originalFilename || 'document.pdf',
+        jobId,
+        index: idx
+      }).catch(() => {});
+    }
+    _preArriveDone.add(jobId);
+  } catch (err) {
+    console.warn('Pre-arrive cache notice:', err?.message || err);
+  } finally {
+    _preArriveInFlight.delete(jobId);
+  }
+}
+
 //  Auto-Print — now routes through FIFO queue for safe serial execution
 function handleAutoPrint(jobId) {
   logPrinterActivity(`[QUEUE] Job #${jobId.substring(0, 8)} added to print queue (pos ${_printQueue.length + (_isPrinting ? 1 : 0) + 1})`, 'blue');
@@ -685,6 +725,12 @@ async function refreshDashboard(force = false) {
     updatePillCounts();
     applyDashboardFilter();
     loadSubscriptionFromServer(force);
+
+    // Pre-cache up to 3 active QUEUED jobs in background in case a WS arrival was missed
+    const queuedToPrefetch = allFetchedJobs
+      .filter(j => (j.status || '').toUpperCase() === 'QUEUED' && !_preArriveDone.has(j.jobId) && !_preArriveInFlight.has(j.jobId))
+      .slice(0, 3);
+    queuedToPrefetch.forEach(j => preArriveCacheJob(j.jobId));
   } catch (err) {
     console.error('Dashboard refresh failed:', err);
   }

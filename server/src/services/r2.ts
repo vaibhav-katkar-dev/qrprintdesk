@@ -12,10 +12,10 @@ const s3Region = (process.env.S3_REGION || process.env.R2_REGION || (r2Endpoint.
 
 export const isLocalStorage = !r2Endpoint || process.env.STORAGE_MODE === 'local';
 
-// Max single upload (default 50 MB) and hybrid cloud/VPS split threshold (default 5 MB)
+// Max single upload (default 50 MB) and hybrid cloud/VPS split threshold (default 2 MB — only very small files go to B2)
 export const MAX_UPLOAD_MB = Math.max(1, Number(process.env.MAX_UPLOAD_MB || 50));
 export const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
-export const HYBRID_LOCAL_THRESHOLD_MB = Math.max(0, Number(process.env.HYBRID_LOCAL_THRESHOLD_MB ?? 5));
+export const HYBRID_LOCAL_THRESHOLD_MB = Math.max(0, Number(process.env.HYBRID_LOCAL_THRESHOLD_MB ?? 2));
 export const HYBRID_LOCAL_THRESHOLD_BYTES = HYBRID_LOCAL_THRESHOLD_MB * 1024 * 1024;
 
 // Local storage directory on device (always available for hybrid large-file streaming & fallback)

@@ -3360,6 +3360,100 @@
             xhr.send(file);
           });
 
+          const doParallelChunkUpload = async (uploadUrl, file, fileKey) => {
+            const CHUNK_SIZE = 3 * 1024 * 1024; // 3 MB slices (fast on 4G/5G without memory pressure)
+            const CONCURRENCY = 3;
+            const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+            const parsed = new URL(uploadUrl, window.location.origin);
+            const keyParam = parsed.searchParams.get('key') || fileKey;
+            const tokenParam = parsed.searchParams.get('token') || '';
+            const storageBase = (parsed.origin === window.location.origin ? '' : parsed.origin) + '/api/storage';
+            const uploadId = 'u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+
+            const loadedPerChunk = new Array(totalChunks).fill(0);
+            const updateChunkProgress = () => {
+              const live = this.getFileItem(id);
+              if (!live) return;
+              const sum = loadedPerChunk.reduce((a, b) => a + b, 0);
+              live.loadedBytes = Math.min(file.size, sum);
+              live.progress = Math.min(97, Math.round((live.loadedBytes / file.size) * 100));
+              this.recomputeOverallProgress();
+            };
+
+            const uploadOneChunk = async (idx) => {
+              const start = idx * CHUNK_SIZE;
+              const blob = file.slice(start, Math.min(file.size, start + CHUNK_SIZE));
+              const chunkUrl = `${storageBase}/upload-chunk?key=${encodeURIComponent(keyParam)}&token=${encodeURIComponent(tokenParam)}&uploadId=${encodeURIComponent(uploadId)}&index=${idx}`;
+
+              for (let attempt = 1; attempt <= 2; attempt++) {
+                try {
+                  await new Promise((resolve, reject) => {
+                    const xhr = new XMLHttpRequest();
+                    let lastBytes = 0;
+                    let lastTick = Date.now();
+                    const timer = setInterval(() => {
+                      if (Date.now() - lastTick > 20000) {
+                        clearInterval(timer);
+                        xhr.abort();
+                        reject(new Error(`Chunk ${idx} stalled`));
+                      }
+                    }, 1500);
+                    xhr.upload.onprogress = (e) => {
+                      if (e.lengthComputable) {
+                        loadedPerChunk[idx] = e.loaded;
+                        if (e.loaded > lastBytes) { lastBytes = e.loaded; lastTick = Date.now(); }
+                        updateChunkProgress();
+                      }
+                    };
+                    xhr.onload = () => {
+                      clearInterval(timer);
+                      if (xhr.status >= 200 && xhr.status < 300) {
+                        loadedPerChunk[idx] = blob.size;
+                        updateChunkProgress();
+                        resolve();
+                      } else {
+                        const err = new Error(`Chunk ${idx} HTTP ${xhr.status}`);
+                        err.status = xhr.status;
+                        reject(err);
+                      }
+                    };
+                    xhr.onerror = () => { clearInterval(timer); reject(new Error(`Chunk ${idx} network error`)); };
+                    xhr.ontimeout = () => { clearInterval(timer); reject(new Error(`Chunk ${idx} timeout`)); };
+                    xhr.open('PUT', chunkUrl);
+                    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+                    xhr.timeout = 60000;
+                    xhr.send(blob);
+                  });
+                  return;
+                } catch (err) {
+                  if (err && err.status === 413) throw err;
+                  if (attempt === 2) throw err;
+                  await new Promise(r => setTimeout(r, 350));
+                }
+              }
+            };
+
+            // Worker pool of CONCURRENCY parallel chunk uploaders
+            let nextIdx = 0;
+            const workers = Array.from({ length: Math.min(CONCURRENCY, totalChunks) }, async () => {
+              while (nextIdx < totalChunks) {
+                const idx = nextIdx++;
+                await uploadOneChunk(idx);
+              }
+            });
+            await Promise.all(workers);
+
+            const completeRes = await fetch(`${storageBase}/complete-chunks`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ key: keyParam, token: tokenParam, uploadId, totalChunks })
+            });
+            if (!completeRes.ok) {
+              const e = await completeRes.json().catch(() => ({}));
+              throw new Error(e.error || 'Chunk assembly failed');
+            }
+          };
+
           const doPresignedUpload = async (file) => {
             // 1. Ask server for smart hybrid upload target (<1 KB metadata)
             const metaRes = await fetch('/api/uploads/presigned-url', {
@@ -3382,8 +3476,21 @@
             const storageTarget = resJson.storageTarget || 'cloud';
             const fileKey = resJson.fileKey || resJson.key;
 
-            // 2. Upload to primary target (Cloud for <=5MB, VPS Stream for >5MB) with fast retry & fallback
-            const primaryAttempts = storageTarget === 'cloud' ? 2 : 2;
+            // 2. For large files (>4 MB) on VPS local stream: use 3x parallel chunked upload with single-stream fallback
+            if (storageTarget === 'local' && file.size > 4 * 1024 * 1024) {
+              try {
+                await doParallelChunkUpload(uploadUrl, file, fileKey);
+                return { fileKey };
+              } catch (chunkErr) {
+                if (chunkErr && chunkErr.status === 413) throw chunkErr;
+                console.warn('[upload] Parallel chunk fallback to single stream:', chunkErr.message);
+                await putStreamToUrl(uploadUrl, file, { initMs: 25000, idleMs: 25000 });
+                return { fileKey };
+              }
+            }
+
+            // 3. Upload <=4MB (Cloud B2 for <=2MB, single VPS stream for 2-4MB)
+            const primaryAttempts = 2;
             const timeouts = storageTarget === 'cloud'
               ? { initMs: 12000, idleMs: 12000 }
               : { initMs: 25000, idleMs: 25000 };
@@ -3395,7 +3502,7 @@
                 return { fileKey };
               } catch (err) {
                 primaryErr = err;
-                if (err && err.status === 413) throw err; // Do not retry oversize files
+                if (err && err.status === 413) throw err;
                 console.warn(`[upload] ${storageTarget} attempt ${attempt} notice:`, err.message);
                 if (attempt < primaryAttempts) {
                   await new Promise(r => setTimeout(r, 400));
@@ -3403,7 +3510,7 @@
               }
             }
 
-            // 3. Instant VPS Streaming Fallback if Cloud (B2) failed on small file
+            // 4. Instant VPS Streaming Fallback if Cloud (B2) failed on small file
             if (storageTarget === 'cloud' && fallbackUrl && fallbackUrl !== uploadUrl) {
               console.warn('[upload] Cloud upload failed, switching immediately to VPS stream fallback');
               await putStreamToUrl(fallbackUrl, file, { initMs: 25000, idleMs: 25000 });

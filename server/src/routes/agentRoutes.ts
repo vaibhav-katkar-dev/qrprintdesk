@@ -97,8 +97,9 @@ export const agentRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
       });
     }
 
-    // Transition state from QUEUED to DOWNLOADING if needed
-    if (job.status === 'QUEUED') {
+    // Transition state from QUEUED to DOWNLOADING unless background prefetch=1
+    const isPrefetch = (request.query as any)?.prefetch === '1' || (request.query as any)?.prefetch === 'true';
+    if (!isPrefetch && job.status === 'QUEUED') {
       await transitionJobState({
         db,
         jobId: job.jobId,

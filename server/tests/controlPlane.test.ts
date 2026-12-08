@@ -664,7 +664,7 @@ describe('ShopPrint Cloud Control Plane Test Suite', () => {
       expect(JSON.parse(verifyAfterDel.body).exists).toBe(false);
     });
 
-    it('routes >5MB files to local streaming storage with fallbackUploadUrl and enforces max limit', async () => {
+    it('routes >2MB files to local streaming storage with fallbackUploadUrl and enforces max limit', async () => {
       const largeInit = await appInstance.fastify.inject({
         method: 'POST',
         url: '/api/uploads/presigned-url',
@@ -672,7 +672,7 @@ describe('ShopPrint Cloud Control Plane Test Suite', () => {
           shopSlug: shopA.slug,
           filename: 'big_manual.pdf',
           mimeType: 'application/pdf',
-          fileSize: 20 * 1024 * 1024 // 20 MB > 5 MB hybrid threshold
+          fileSize: 3 * 1024 * 1024 // 3 MB > 2 MB hybrid threshold
         }
       });
       expect(largeInit.statusCode).toBe(200);
@@ -682,7 +682,7 @@ describe('ShopPrint Cloud Control Plane Test Suite', () => {
       expect(largeMeta.fallbackUploadUrl).toContain('/api/storage/upload');
 
       // Direct unit check on getPresignedUploadUrl fallback behavior
-      const helperRes = await getPresignedUploadUrl('shops/test/sample.pdf', 'application/pdf', 300, 10 * 1024 * 1024);
+      const helperRes = await getPresignedUploadUrl('shops/test/sample.pdf', 'application/pdf', 300, 3 * 1024 * 1024);
       expect(helperRes.storageTarget).toBe('local');
       expect(helperRes.fallbackUrl).toContain('/api/storage/upload');
 
@@ -709,6 +709,64 @@ describe('ShopPrint Cloud Control Plane Test Suite', () => {
         payload: Buffer.from('%PDF-1.4 small body with lying content-length')
       });
       expect(oversizePut.statusCode).toBe(413);
+    });
+
+    it('streams parallel chunks to disk and assembles exact final file with zero full-file RAM buffer', async () => {
+      const initRes = await appInstance.fastify.inject({
+        method: 'POST',
+        url: '/api/uploads/presigned-url',
+        payload: {
+          shopSlug: shopA.slug,
+          filename: 'chunked_doc.pdf',
+          mimeType: 'application/pdf',
+          fileSize: 5 * 1024 * 1024
+        }
+      });
+      expect(initRes.statusCode).toBe(200);
+      const { uploadUrl, key } = JSON.parse(initRes.body);
+      const parsed = new URL(uploadUrl);
+      const token = parsed.searchParams.get('token') || '';
+      const uploadId = `chk_${Date.now()}`;
+
+      const part0 = Buffer.from('%PDF-1.4-CHUNK0-');
+      const part1 = Buffer.from('CHUNK1-FINAL-BODY');
+
+      const [r0, r1] = await Promise.all([
+        appInstance.fastify.inject({
+          method: 'PUT',
+          url: `/api/storage/upload-chunk?key=${encodeURIComponent(key)}&token=${encodeURIComponent(token)}&uploadId=${uploadId}&index=0`,
+          headers: { 'content-type': 'application/octet-stream' },
+          payload: part0
+        }),
+        appInstance.fastify.inject({
+          method: 'PUT',
+          url: `/api/storage/upload-chunk?key=${encodeURIComponent(key)}&token=${encodeURIComponent(token)}&uploadId=${uploadId}&index=1`,
+          headers: { 'content-type': 'application/octet-stream' },
+          payload: part1
+        })
+      ]);
+      expect(r0.statusCode).toBe(200);
+      expect(r1.statusCode).toBe(200);
+
+      const completeRes = await appInstance.fastify.inject({
+        method: 'POST',
+        url: '/api/storage/complete-chunks',
+        headers: { 'content-type': 'application/json' },
+        payload: JSON.stringify({ key, token, uploadId, totalChunks: 2 })
+      });
+      expect(completeRes.statusCode).toBe(200);
+      const completeBody = JSON.parse(completeRes.body);
+      expect(completeBody.success).toBe(true);
+      expect(completeBody.size).toBe(part0.length + part1.length);
+
+      const dlRes = await appInstance.fastify.inject({
+        method: 'GET',
+        url: `/api/storage/download/${key}`
+      });
+      expect(dlRes.statusCode).toBe(200);
+      expect(dlRes.rawPayload.toString()).toBe('%PDF-1.4-CHUNK0-CHUNK1-FINAL-BODY');
+
+      await deleteR2Object(key);
     });
   });
 });
