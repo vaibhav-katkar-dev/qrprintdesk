@@ -2646,10 +2646,11 @@
         },
 
         async countPdfPagesClientSide(file) {
+          // 1. Primary accurate parser: pdf-lib (up to 30 MB)
           try {
-            if (window.PDFLib && window.PDFLib.PDFDocument) {
+            if (window.PDFLib && window.PDFLib.PDFDocument && file.size <= 30 * 1024 * 1024) {
               const buffer = await file.arrayBuffer();
-              const doc = await window.PDFLib.PDFDocument.load(buffer, { ignoreEncryption: true });
+              const doc = await window.PDFLib.PDFDocument.load(buffer, { ignoreEncryption: true, throwOnInvalidObject: false });
               const pages = doc.getPageCount();
               if (pages && pages > 0) return pages;
             }
@@ -2657,17 +2658,52 @@
             console.warn('Client PDFLib notice:', err);
           }
 
-          // Ultra-fast binary stream scanner fallback
-          try {
-            const slice = await file.slice(0, Math.min(file.size, 1048576)).arrayBuffer();
-            const text = new TextDecoder('latin1').decode(slice);
-            const matches = [...text.matchAll(/\/Type\s*\/Pages[\s\S]*?\/Count\s+(\d+)/g)];
-            if (matches.length > 0) {
-              const counts = matches.map(m => parseInt(m[1], 10)).filter(n => !isNaN(n) && n > 0);
-              if (counts.length > 0) return Math.max(...counts);
+          // 2. Bidirectional binary stream scanner (handles /Count before or after /Type /Pages across head + tail + middle)
+          const extractFromText = (text) => {
+            let maxTree = 0;
+            for (const m of text.matchAll(/\/Type\s*\/Pages(?![a-zA-Z])[\s\S]{0,400}?\/Count\s+(\d+)/g)) {
+              const n = parseInt(m[1], 10);
+              if (!isNaN(n) && n > maxTree) maxTree = n;
             }
-            const pageObjects = (text.match(/\/Type\s*\/Page\b/g) || []).length;
-            if (pageObjects > 0) return pageObjects;
+            for (const m of text.matchAll(/\/Count\s+(\d+)[\s\S]{0,400}?\/Type\s*\/Pages(?![a-zA-Z])/g)) {
+              const n = parseInt(m[1], 10);
+              if (!isNaN(n) && n > maxTree) maxTree = n;
+            }
+            const leaves = (text.match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length;
+            return { maxTree, leaves };
+          };
+
+          try {
+            const dec = new TextDecoder('latin1');
+            const WIN = 1572864; // 1.5 MB
+            let bestTree = 0;
+            let totalLeaves = 0;
+
+            const headEnd = Math.min(file.size, WIN);
+            const headStats = extractFromText(dec.decode(await file.slice(0, headEnd).arrayBuffer()));
+            if (headStats.maxTree > bestTree) bestTree = headStats.maxTree;
+            totalLeaves += headStats.leaves;
+
+            if (file.size > headEnd) {
+              const tailStart = Math.max(headEnd, file.size - WIN);
+              const tailStats = extractFromText(dec.decode(await file.slice(tailStart, file.size).arrayBuffer()));
+              if (tailStats.maxTree > bestTree) bestTree = tailStats.maxTree;
+              totalLeaves += tailStats.leaves;
+
+              // If Pages dict wasn't found in head/tail and file <= 12 MB, scan middle slices
+              if (bestTree === 0 && tailStart > headEnd && file.size <= 12 * 1024 * 1024) {
+                const SLICE = 2 * 1024 * 1024;
+                for (let off = headEnd; off < tailStart; off += SLICE) {
+                  const end = Math.min(tailStart, off + SLICE);
+                  const midStats = extractFromText(dec.decode(await file.slice(off, end).arrayBuffer()));
+                  if (midStats.maxTree > bestTree) bestTree = midStats.maxTree;
+                  totalLeaves += midStats.leaves;
+                }
+              }
+            }
+
+            if (bestTree > 0) return bestTree;
+            if (totalLeaves > 0) return totalLeaves;
           } catch (_) {}
 
           return 1;
@@ -3134,9 +3170,13 @@
             const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
             const previewUrl = (!isPdf && file.type.startsWith('image/')) ? URL.createObjectURL(file) : null;
             const docType = isPdf ? 'pdf' : 'photo';
+            let pageCount = 1;
+            if (isPdf) {
+              try { pageCount = await this.countPdfPagesClientSide(file); } catch (_) {}
+            }
 
             this.fileList.push(this.createDocEntry({
-              id, file, name: file.name, size: file.size, pageCount: 1, docType, previewUrl
+              id, file, name: file.name, size: file.size, pageCount, activePages: pageCount, docType, previewUrl
             }));
             // Launch background upload
             setTimeout(() => this.uploadSingleFile(id), 10);
@@ -3220,12 +3260,17 @@
           for (const file of files) {
             const id = this.nextDocId();
             const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+            let pageCount = 1;
+            if (isPdf) {
+              try { pageCount = await this.countPdfPagesClientSide(file); } catch (_) {}
+            }
             this.fileList.push(this.createDocEntry({
               id,
               file,
               name: file.name,
               size: file.size,
-              pageCount: 1,
+              pageCount,
+              activePages: pageCount,
               docType: isPdf ? 'pdf' : 'photo',
               previewUrl: (!isPdf && file.type.startsWith('image/')) ? URL.createObjectURL(file) : null
             }));
@@ -3559,24 +3604,49 @@
             if (!live) return;
             try {
               const compressed = await compress(item.file);
-              const accuratePageCount = item.pageCount || 1;
+              let accuratePageCount = item.pageCount || 1;
+              if (item.docType === 'pdf' && accuratePageCount <= 1 && item.file) {
+                try { accuratePageCount = await this.countPdfPagesClientSide(item.file); } catch (_) {}
+              }
 
               let fileKey;
+              let serverDetectedPages = 0;
               try {
-                // Priority 1: Zero Server Bandwidth - Direct to Cloud Storage with Anti-Stall Watchdog
+                // Priority 1: Hybrid upload (<=2MB Cloud, >2MB VPS Stream/Chunks)
                 const res = await doPresignedUpload(compressed);
                 fileKey = res.fileKey;
               } catch (cloudErr) {
-                // Fallback: If cloud direct upload is blocked on client network, stream via server
-                console.warn('[upload] Cloud direct upload exhausted, using direct server fallback:', cloudErr.message);
+                // Fallback: Stream via /api/uploads/direct
+                console.warn('[upload] Presigned upload exhausted, using direct server fallback:', cloudErr.message);
                 const res = await doDirectUpload(compressed);
                 fileKey = res.fileKey;
+                if (res && res.pageCount > 1) serverDetectedPages = res.pageCount;
+              }
+
+              // Extra safeguard: if PDF still reports 1 page on client, ask server verify endpoint
+              if (item.docType === 'pdf' && accuratePageCount <= 1 && serverDetectedPages <= 1 && fileKey) {
+                try {
+                  const vr = await fetch('/api/uploads/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ fileKey })
+                  });
+                  if (vr.ok) {
+                    const vd = await vr.json();
+                    if (vd && vd.pageCount > 1) serverDetectedPages = vd.pageCount;
+                  }
+                } catch (_) {}
+              }
+              if (serverDetectedPages > accuratePageCount) {
+                accuratePageCount = serverDetectedPages;
               }
 
               const l2 = this.getFileItem(id);
               if (!l2) return;
               l2.status   = 'done';
               l2.progress = 100;
+              l2.pageCount = accuratePageCount;
+              if (!l2.pageRange) l2.activePages = accuratePageCount;
               l2.uploadedMeta = {
                 fileKey,
                 originalFilename: item.file.name,
@@ -3584,7 +3654,6 @@
                 mimeType: compressed.type || item.file.type,
                 pageCount: accuratePageCount
               };
-              l2.pageCount = accuratePageCount;
               this.updatePageCounts();
               this.persistDraftSession();
             } catch (err) {

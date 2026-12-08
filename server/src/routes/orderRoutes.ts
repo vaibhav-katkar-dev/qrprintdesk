@@ -1,8 +1,10 @@
 import { FastifyPluginAsync } from 'fastify';
 import { Db, ObjectId } from 'mongodb';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import QRCode from 'qrcode';
-import { headR2Object } from '../services/r2.js';
+import { headR2Object, getLocalFilePath } from '../services/r2.js';
+import { countPdfPagesFromFile } from '../services/pdfPageCounter.js';
 import { calculateOrderPrice } from '../services/pricing.js';
 import { createCashfreeOrderSession, fetchCashfreeOrderStatus } from '../services/cashfree.js';
 import { createPayUCheckoutParams } from '../services/payu.js';
@@ -171,6 +173,14 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
         const head = await headR2Object(file.fileKey);
         if (!head.exists) {
           return reply.code(400).send({ error: `File not found in storage: ${file.originalFilename || file.fileKey}. Please re-upload and try again.` });
+        }
+        // Safeguard: if client sent pageCount=1 for a multi-page local PDF without a custom pageRange, recover exact count
+        if (!file.pageRange && (file.pageCount || 1) <= 1 && (file.mimeType?.includes('pdf') || /\.pdf$/i.test(file.fileKey))) {
+          const localPath = getLocalFilePath(file.fileKey);
+          if (fs.existsSync(localPath)) {
+            const actualPages = await countPdfPagesFromFile(localPath, head.size);
+            if (actualPages > 1) file.pageCount = actualPages;
+          }
         }
       } catch (storageErr: any) {
         request.log.error({ err: storageErr, fileKey: file.fileKey }, 'Storage verification error');

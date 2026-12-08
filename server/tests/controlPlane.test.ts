@@ -6,6 +6,8 @@ import { ensureIndexes } from '../src/db/mongo.js';
 import { transitionJobState, reportPrintOutcome } from '../src/services/stateMachine.js';
 import { generateSecureToken } from '../src/services/auth.js';
 import { deleteR2Object, getPresignedUploadUrl } from '../src/services/r2.js';
+import { extractPdfPageCountFromText } from '../src/services/pdfPageCounter.js';
+import { PDFDocument } from 'pdf-lib';
 import {
   ShopDocument,
   AgentDocument,
@@ -765,6 +767,77 @@ describe('ShopPrint Cloud Control Plane Test Suite', () => {
       });
       expect(dlRes.statusCode).toBe(200);
       expect(dlRes.rawPayload.toString()).toBe('%PDF-1.4-CHUNK0-CHUNK1-FINAL-BODY');
+
+      await deleteR2Object(key);
+    });
+
+    it('accurately counts 7-page PDFs regardless of dictionary key order and recovers count server-side', async () => {
+      // 1. Dictionary order: /Type /Pages before /Count vs /Count before /Type /Pages
+      const fwd = extractPdfPageCountFromText('<< /Type /Pages /Kids [1 0 R] /Count 7 >>');
+      expect(fwd.pagesTreeCount).toBe(7);
+
+      const rev = extractPdfPageCountFromText('<< /Count 7 /Kids [1 0 R] /Type /Pages >>');
+      expect(rev.pagesTreeCount).toBe(7);
+
+      // 2. Real 7-page PDF via pdf-lib uploaded locally + /uploads/verify + /orders recovery
+      const pdfDoc = await PDFDocument.create();
+      for (let i = 0; i < 7; i++) pdfDoc.addPage();
+      const pdfBytes = Buffer.from(await pdfDoc.save());
+
+      const initRes = await appInstance.fastify.inject({
+        method: 'POST',
+        url: '/api/uploads/presigned-url',
+        payload: {
+          shopSlug: shopA.slug,
+          filename: 'seven_pages.pdf',
+          mimeType: 'application/pdf',
+          fileSize: pdfBytes.length
+        }
+      });
+      expect(initRes.statusCode).toBe(200);
+      const { uploadUrl, key } = JSON.parse(initRes.body);
+
+      const putRes = await appInstance.fastify.inject({
+        method: 'PUT',
+        url: uploadUrl.replace(/^https?:\/\/[^/]+/, ''),
+        headers: { 'content-type': 'application/pdf' },
+        payload: pdfBytes
+      });
+      expect(putRes.statusCode).toBe(200);
+
+      const verifyRes = await appInstance.fastify.inject({
+        method: 'POST',
+        url: '/api/uploads/verify',
+        payload: { fileKey: key }
+      });
+      expect(verifyRes.statusCode).toBe(200);
+      expect(JSON.parse(verifyRes.body).pageCount).toBe(7);
+
+      // Even if client passed stale pageCount: 1, /api/orders recovers actual 7 pages for local PDF
+      const orderRes = await appInstance.fastify.inject({
+        method: 'POST',
+        url: '/api/orders',
+        payload: {
+          shopSlug: shopA.slug,
+          payAtCounter: true,
+          files: [
+            {
+              fileKey: key,
+              originalFilename: 'seven_pages.pdf',
+              fileSize: pdfBytes.length,
+              mimeType: 'application/pdf',
+              pageCount: 1
+            }
+          ],
+          printOptions: {
+            copies: 1,
+            colorMode: 'monochrome',
+            duplexMode: 'simplex'
+          }
+        }
+      });
+      expect(orderRes.statusCode).toBe(201);
+      expect(JSON.parse(orderRes.body).pageCount).toBe(7);
 
       await deleteR2Object(key);
     });

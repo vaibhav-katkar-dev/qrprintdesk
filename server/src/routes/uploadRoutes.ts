@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { PDFDocument } from 'pdf-lib';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { countPdfPagesFromFile } from '../services/pdfPageCounter.js';
 import {
   generateFileKey,
   getPresignedUploadUrl,
@@ -32,47 +32,6 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 ]);
-
-const PDF_SCAN_WINDOW_BYTES = 64 * 1024;
-const PDF_LIB_MAX_BYTES = 10 * 1024 * 1024; // Avoid 150+ MB pdf-lib heap spikes on large PDFs
-
-async function countPdfPagesLowMem(filePath: string, fileSize: number): Promise<number> {
-  let handle: fs.promises.FileHandle | null = null;
-  try {
-    handle = await fs.promises.open(filePath, 'r');
-    const headLen = Math.min(fileSize, PDF_SCAN_WINDOW_BYTES);
-    const headBuf = Buffer.allocUnsafe(headLen);
-    await handle.read(headBuf, 0, headLen, 0);
-
-    let maxCount = 0;
-    const scanText = (buf: Buffer) => {
-      const str = buf.toString('latin1');
-      for (const m of str.matchAll(/\/Type\s*\/Pages[\s\S]*?\/Count\s+(\d+)/g)) {
-        const n = parseInt(m[1], 10);
-        if (n > maxCount) maxCount = n;
-      }
-    };
-    scanText(headBuf);
-
-    if (maxCount === 0 && fileSize > headLen) {
-      const tailLen = Math.min(fileSize, PDF_SCAN_WINDOW_BYTES);
-      const tailBuf = Buffer.allocUnsafe(tailLen);
-      await handle.read(tailBuf, 0, tailLen, Math.max(0, fileSize - tailLen));
-      scanText(tailBuf);
-    }
-    if (maxCount > 0) return maxCount;
-
-    if (fileSize <= PDF_LIB_MAX_BYTES) {
-      const fullBuf = await fs.promises.readFile(filePath);
-      const pdfDoc = await PDFDocument.load(fullBuf, { ignoreEncryption: true });
-      return Math.max(1, pdfDoc.getPageCount());
-    }
-  } catch (_) {}
-  finally {
-    if (handle) await handle.close().catch(() => {});
-  }
-  return 1;
-}
 
 function getRequestOrigin(request: any): string | undefined {
   const fwdHost = request.headers?.['x-forwarded-host'];
@@ -157,7 +116,7 @@ export const uploadRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts
 
     let pageCount = 1;
     if (mimeType.toLowerCase() === 'application/pdf' || ext === 'pdf') {
-      pageCount = await countPdfPagesLowMem(localPath, fileSize);
+      pageCount = await countPdfPagesFromFile(localPath, fileSize);
     }
 
     // Hybrid cloud sync: push only <= threshold files to B2/R2 via ReadStream; keep > threshold on local VPS
@@ -231,7 +190,7 @@ export const uploadRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts
     });
   });
 
-  // Verify that an uploaded file exists
+  // Verify that an uploaded file exists (and inspect PDF page count if present on local disk)
   fastify.post<{
     Body: {
       fileKey: string;
@@ -243,6 +202,13 @@ export const uploadRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts
     }
 
     const check = await headR2Object(fileKey);
-    return reply.send(check);
+    let pageCount: number | undefined;
+    if (check.exists && /\.pdf$/i.test(fileKey)) {
+      const localPath = getLocalFilePath(fileKey);
+      if (fs.existsSync(localPath)) {
+        pageCount = await countPdfPagesFromFile(localPath, check.size);
+      }
+    }
+    return reply.send({ ...check, ...(pageCount !== undefined ? { pageCount } : {}) });
   });
 };
