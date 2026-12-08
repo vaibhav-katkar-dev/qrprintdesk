@@ -110,6 +110,12 @@ export const agentRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
       });
     }
 
+    const fwdHost = request.headers?.['x-forwarded-host'];
+    const host = fwdHost || request.headers?.host;
+    const reqOrigin = host && !String(host).startsWith('localhost:80')
+      ? `${request.headers?.['x-forwarded-proto'] || request.protocol || 'http'}://${host}`
+      : undefined;
+
     // Generate short-lived presigned GET URLs for all order files (300 seconds TTL)
     const filesWithUrls = await Promise.all(
       order.files.map(async (f) => ({
@@ -121,7 +127,7 @@ export const agentRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
         copies: (f as any).copies,
         colorMode: (f as any).colorMode,
         pagesPerSheet: (f as any).pagesPerSheet,
-        downloadUrl: await getPresignedDownloadUrl(f.fileKey, 300)
+        downloadUrl: await getPresignedDownloadUrl(f.fileKey, 300, reqOrigin)
       }))
     );
 

@@ -3303,96 +3303,114 @@
             img.src = url;
           });
 
-          // ── Step 3: Presigned direct-to-cloud upload ────────────────────────
-          // Asks server for a one-time upload URL, then sends the file straight
-          // ── Direct Cloud Upload with Anti-Stall Watchdog & Automatic Retry ──
-          // Sends the file straight to Cloud Storage (Backblaze B2 / Cloudflare R2).
-          // Server bandwidth consumed: 0 bytes!
-          const doPresignedUpload = async (file, maxRetries = 3) => {
-            let lastErr = null;
-            for (let attempt = 1; attempt <= maxRetries; attempt++) {
-              try {
-                // 1. Get presigned upload URL from server (tiny metadata, <1 KB)
-                const metaRes = await fetch('/api/uploads/presigned-url', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    shopSlug: this.shopSlug,
-                    filename: file.name,
-                    mimeType: file.type || 'application/octet-stream',
-                    fileSize: file.size
-                  })
-                });
-                if (!metaRes.ok) {
-                  const e = await metaRes.json().catch(() => ({}));
-                  throw new Error(e.error || 'Could not get upload URL');
+          // ── Step 3: Hybrid Direct Upload with Instant VPS Streaming Fallback ──
+          // Small files (<=5MB): upload straight to Cloud Storage (B2/R2), falling back immediately to VPS stream if B2 stalls.
+          // Large files (>5MB): server assigns VPS Streaming Storage directly (zero-RAM disk stream, full India speed).
+          const putStreamToUrl = (targetUrl, file, opts = {}) => new Promise((resolve, reject) => {
+            const initMs = opts.initMs || 20000;
+            const idleMsLimit = opts.idleMs || 20000;
+            const xhr = new XMLHttpRequest();
+            const live = this.getFileItem(id);
+            let lastBytes = 0;
+            let started = false;
+            let lastProgressTime = Date.now();
+
+            const stallTimer = setInterval(() => {
+              const idleMs = Date.now() - lastProgressTime;
+              const threshold = started ? idleMsLimit : initMs;
+              if (idleMs > threshold && lastBytes < file.size) {
+                clearInterval(stallTimer);
+                xhr.abort();
+                reject(new Error('Upload connection stalled on mobile network'));
+              }
+            }, 1500);
+
+            xhr.upload.onprogress = (e) => {
+              if (e.lengthComputable && live) {
+                started = true;
+                live.loadedBytes = e.loaded;
+                live.progress = Math.min(99, Math.round((e.loaded / e.total) * 100));
+                this.recomputeOverallProgress();
+                if (e.loaded > lastBytes) {
+                  lastBytes = e.loaded;
+                  lastProgressTime = Date.now();
                 }
-                const resJson = await metaRes.json();
-                const uploadUrl = resJson.uploadUrl;
-                const fileKey = resJson.fileKey || resJson.key;
+              }
+            };
+            xhr.onload = () => {
+              clearInterval(stallTimer);
+              if (xhr.status >= 200 && xhr.status < 400) {
+                resolve();
+              } else {
+                let errMsg = `Upload failed (HTTP ${xhr.status})`;
+                try { errMsg = JSON.parse(xhr.responseText).error || errMsg; } catch (_) {}
+                const err = new Error(errMsg);
+                err.status = xhr.status;
+                reject(err);
+              }
+            };
+            xhr.onerror = () => { clearInterval(stallTimer); reject(new Error('Network error during upload')); };
+            xhr.ontimeout = () => { clearInterval(stallTimer); reject(new Error('Upload timed out')); };
 
-                // 2. Stream file directly to Cloud Storage with Anti-Stall Guard
-                await new Promise((resolve, reject) => {
-                  const xhr = new XMLHttpRequest();
-                  const live = this.getFileItem(id);
-                  let lastBytes = 0;
-                  let started = false; // first byte received?
-                  let lastProgressTime = Date.now();
+            xhr.open('PUT', targetUrl);
+            if (file.type) {
+              xhr.setRequestHeader('Content-Type', file.type);
+            }
+            xhr.timeout = 180000;
+            xhr.send(file);
+          });
 
-                  // Anti-Stall Watchdog:
-                  // - Before first byte: allow 25s (time to establish connection + server buffer)
-                  // - After first byte: abort if no new data for 20s (true mid-transfer stall)
-                  const stallTimer = setInterval(() => {
-                    const idleMs = Date.now() - lastProgressTime;
-                    const threshold = started ? 20000 : 25000;
-                    if (idleMs > threshold && lastBytes < file.size) {
-                      clearInterval(stallTimer);
-                      xhr.abort();
-                      reject(new Error('Connection stalled on mobile network (retrying)'));
-                    }
-                  }, 2000);
+          const doPresignedUpload = async (file) => {
+            // 1. Ask server for smart hybrid upload target (<1 KB metadata)
+            const metaRes = await fetch('/api/uploads/presigned-url', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                shopSlug: this.shopSlug,
+                filename: file.name,
+                mimeType: file.type || 'application/octet-stream',
+                fileSize: file.size
+              })
+            });
+            if (!metaRes.ok) {
+              const e = await metaRes.json().catch(() => ({}));
+              throw new Error(e.error || 'Could not get upload URL');
+            }
+            const resJson = await metaRes.json();
+            const uploadUrl = resJson.uploadUrl;
+            const fallbackUrl = resJson.fallbackUploadUrl;
+            const storageTarget = resJson.storageTarget || 'cloud';
+            const fileKey = resJson.fileKey || resJson.key;
 
-                  xhr.upload.onprogress = (e) => {
-                    if (e.lengthComputable && live) {
-                      started = true;
-                      live.loadedBytes = e.loaded;
-                      live.progress = Math.min(99, Math.round((e.loaded / e.total) * 100));
-                      this.recomputeOverallProgress();
-                      if (e.loaded > lastBytes) {
-                        lastBytes = e.loaded;
-                        lastProgressTime = Date.now();
-                      }
-                    }
-                  };
-                  xhr.onload = () => {
-                    clearInterval(stallTimer);
-                    if (xhr.status >= 200 && xhr.status < 400) {
-                      resolve();
-                    } else {
-                      reject(new Error(`Cloud upload status ${xhr.status}`));
-                    }
-                  };
-                  xhr.onerror = () => { clearInterval(stallTimer); reject(new Error('Cloud network error')); };
-                  xhr.ontimeout = () => { clearInterval(stallTimer); reject(new Error('Cloud upload timeout')); };
+            // 2. Upload to primary target (Cloud for <=5MB, VPS Stream for >5MB) with fast retry & fallback
+            const primaryAttempts = storageTarget === 'cloud' ? 2 : 2;
+            const timeouts = storageTarget === 'cloud'
+              ? { initMs: 12000, idleMs: 12000 }
+              : { initMs: 25000, idleMs: 25000 };
 
-                  xhr.open('PUT', uploadUrl);
-                  if (file.type) {
-                    xhr.setRequestHeader('Content-Type', file.type);
-                  }
-                  xhr.timeout = 180000; // 3 min — large PDFs on slow Indian mobile need time
-                  xhr.send(file);
-                });
-
+            let primaryErr = null;
+            for (let attempt = 1; attempt <= primaryAttempts; attempt++) {
+              try {
+                await putStreamToUrl(uploadUrl, file, timeouts);
                 return { fileKey };
               } catch (err) {
-                lastErr = err;
-                console.warn(`[upload] Cloud attempt ${attempt} notice:`, err.message);
-                if (attempt < maxRetries) {
-                  await new Promise(r => setTimeout(r, 600));
+                primaryErr = err;
+                if (err && err.status === 413) throw err; // Do not retry oversize files
+                console.warn(`[upload] ${storageTarget} attempt ${attempt} notice:`, err.message);
+                if (attempt < primaryAttempts) {
+                  await new Promise(r => setTimeout(r, 400));
                 }
               }
             }
-            throw lastErr || new Error('Cloud upload failed after retries');
+
+            // 3. Instant VPS Streaming Fallback if Cloud (B2) failed on small file
+            if (storageTarget === 'cloud' && fallbackUrl && fallbackUrl !== uploadUrl) {
+              console.warn('[upload] Cloud upload failed, switching immediately to VPS stream fallback');
+              await putStreamToUrl(fallbackUrl, file, { initMs: 25000, idleMs: 25000 });
+              return { fileKey };
+            }
+
+            throw primaryErr || new Error('Upload failed after retries');
           };
 
           // ── Fast Direct Upload: Direct stream to server (local SSD cache + async B2 sync) ──

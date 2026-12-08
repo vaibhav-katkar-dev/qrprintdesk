@@ -252,10 +252,15 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
         }
       );
 
-      // Also update order status to COMPLETED
+      // Also update order status to COMPLETED and shorten post-print retention (default 4h)
+      const completedHours = Math.max(0.5, Number(process.env.COMPLETED_RETENTION_HOURS ?? 4));
+      const completedCutoff = new Date(now.getTime() + completedHours * 60 * 60 * 1000);
       await db.collection<OrderDocument>('orders').updateOne(
         { orderId: job.orderId, shopId },
-        { $set: { status: 'COMPLETED' as any, updatedAt: now } }
+        {
+          $set: { status: 'COMPLETED' as any, updatedAt: now },
+          $min: { retentionUntil: completedCutoff }
+        }
       );
 
       if (wsHub) {

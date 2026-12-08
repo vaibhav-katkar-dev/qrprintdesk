@@ -115,19 +115,24 @@ export async function transitionJobState(params: TransitionParams): Promise<Tran
     };
   }
 
-  // Also sync order status if linked
+  // Also sync order status if linked (and tighten retention once COMPLETED to protect disk space)
   if (result.orderId) {
+    const orderUpdate: any = {
+      $set: { status: targetState, updatedAt: now },
+      $push: {
+        auditTrail: {
+          $each: [audit],
+          $slice: -20
+        }
+      }
+    };
+    if (targetState === 'COMPLETED') {
+      const completedHours = Math.max(0.5, Number(process.env.COMPLETED_RETENTION_HOURS ?? 4));
+      orderUpdate.$min = { retentionUntil: new Date(now.getTime() + completedHours * 60 * 60 * 1000) };
+    }
     await db.collection<OrderDocument>('orders').updateOne(
       { orderId: result.orderId },
-      {
-        $set: { status: targetState, updatedAt: now },
-        $push: {
-          auditTrail: {
-            $each: [audit],
-            $slice: -20
-          }
-        }
-      },
+      orderUpdate,
       { session }
     );
   }

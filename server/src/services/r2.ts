@@ -12,9 +12,15 @@ const s3Region = (process.env.S3_REGION || process.env.R2_REGION || (r2Endpoint.
 
 export const isLocalStorage = !r2Endpoint || process.env.STORAGE_MODE === 'local';
 
-// Local storage directory on device for offline/local testing
+// Max single upload (default 50 MB) and hybrid cloud/VPS split threshold (default 5 MB)
+export const MAX_UPLOAD_MB = Math.max(1, Number(process.env.MAX_UPLOAD_MB || 50));
+export const MAX_FILE_SIZE_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+export const HYBRID_LOCAL_THRESHOLD_MB = Math.max(0, Number(process.env.HYBRID_LOCAL_THRESHOLD_MB ?? 5));
+export const HYBRID_LOCAL_THRESHOLD_BYTES = HYBRID_LOCAL_THRESHOLD_MB * 1024 * 1024;
+
+// Local storage directory on device (always available for hybrid large-file streaming & fallback)
 export const LOCAL_STORAGE_DIR = path.join(process.cwd(), 'data', 'storage');
-if (isLocalStorage && !fs.existsSync(LOCAL_STORAGE_DIR)) {
+if (!fs.existsSync(LOCAL_STORAGE_DIR)) {
   fs.mkdirSync(LOCAL_STORAGE_DIR, { recursive: true });
 }
 
@@ -51,16 +57,33 @@ export function verifyLocalToken(key: string, token: string): boolean {
   return signLocalKey(key) === token;
 }
 
+export function resolveServerBaseUrl(baseUrlOverride?: string): string {
+  const configured = (process.env.SERVER_BASE_URL || '').trim();
+  const raw = configured || baseUrlOverride || `http://localhost:${process.env.PORT || 3000}`;
+  return raw.replace(/\/+$/, '');
+}
+
+export function getLocalUploadUrl(key: string, baseUrlOverride?: string): string {
+  const serverBaseUrl = resolveServerBaseUrl(baseUrlOverride);
+  const token = signLocalKey(key);
+  return `${serverBaseUrl}/api/storage/upload?key=${encodeURIComponent(key)}&token=${token}`;
+}
+
 export async function getPresignedUploadUrl(
   key: string,
   contentType?: string,
-  expiresInSeconds: number = 300
-): Promise<{ url: string; key: string }> {
-  if (isLocalStorage) {
-    const serverBaseUrl = (process.env.SERVER_BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
-    const token = signLocalKey(key);
-    const url = `${serverBaseUrl}/api/storage/upload?key=${encodeURIComponent(key)}&token=${token}`;
-    return { url, key };
+  expiresInSeconds: number = 300,
+  fileSize?: number,
+  baseUrlOverride?: string
+): Promise<{ url: string; key: string; storageTarget: 'local' | 'cloud'; fallbackUrl: string }> {
+  const fallbackUrl = getLocalUploadUrl(key, baseUrlOverride);
+  const useLocalDirect =
+    isLocalStorage ||
+    !s3Client ||
+    (typeof fileSize === 'number' && fileSize > HYBRID_LOCAL_THRESHOLD_BYTES);
+
+  if (useLocalDirect) {
+    return { url: fallbackUrl, key, storageTarget: 'local', fallbackUrl };
   }
 
   // Omitting strict ContentType signing allows client browsers to upload flexibly without 403 SignatureMismatch
@@ -70,15 +93,19 @@ export async function getPresignedUploadUrl(
   });
 
   const url = await getSignedUrl(s3Client!, command, { expiresIn: expiresInSeconds });
-  return { url, key };
+  return { url, key, storageTarget: 'cloud', fallbackUrl };
 }
 
-export async function getPresignedDownloadUrl(key: string, expiresInSeconds: number = 300): Promise<string> {
+export async function getPresignedDownloadUrl(
+  key: string,
+  expiresInSeconds: number = 300,
+  baseUrlOverride?: string
+): Promise<string> {
   const localFilePath = getLocalFilePath(key);
-  const serverBaseUrl = (process.env.SERVER_BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
 
-  // High-Speed Local Cache: If file is stored on local server, serve directly (0.01s latency)
-  if (isLocalStorage || fs.existsSync(localFilePath)) {
+  // High-Speed Local Cache / Hybrid large file: serve directly from VPS disk
+  if (isLocalStorage || !s3Client || fs.existsSync(localFilePath)) {
+    const serverBaseUrl = resolveServerBaseUrl(baseUrlOverride);
     const token = signLocalKey(key);
     return `${serverBaseUrl}/api/storage/download/${key}?token=${token}`;
   }
@@ -131,16 +158,20 @@ export async function headR2Object(key: string): Promise<{ exists: boolean; size
 }
 
 export async function deleteR2Object(key: string): Promise<boolean> {
-  if (isLocalStorage) {
-    const filePath = getLocalFilePath(key);
-    try {
-      if (fs.existsSync(filePath)) {
-        await fs.promises.unlink(filePath);
-      }
-      return true;
-    } catch (_) {
-      return false;
+  const filePath = getLocalFilePath(key);
+  let ok = true;
+
+  // Always unlink local VPS copy if present (covers local-only mode, hybrid >5 MB files, & local cache)
+  try {
+    if (fs.existsSync(filePath)) {
+      await fs.promises.unlink(filePath);
     }
+  } catch (_) {
+    ok = false;
+  }
+
+  if (isLocalStorage || !s3Client) {
+    return ok;
   }
 
   try {
@@ -148,9 +179,13 @@ export async function deleteR2Object(key: string): Promise<boolean> {
       Bucket: r2BucketName,
       Key: key
     });
-    await s3Client!.send(command);
-    return true;
-  } catch (err) {
+    await s3Client.send(command);
+    return ok;
+  } catch (err: any) {
+    // Missing object in S3/B2 means the file only existed on local VPS disk — treat as already deleted
+    if (err?.name === 'NoSuchKey' || err?.name === 'NotFound' || err?.$metadata?.httpStatusCode === 404) {
+      return ok;
+    }
     return false;
   }
 }
@@ -160,7 +195,7 @@ export async function uploadBufferToStorage(
   buffer: Buffer,
   contentType: string = 'application/octet-stream'
 ): Promise<void> {
-  if (isLocalStorage) {
+  if (isLocalStorage || !s3Client || buffer.length > HYBRID_LOCAL_THRESHOLD_BYTES) {
     const filePath = getLocalFilePath(key);
     const dir = path.dirname(filePath);
     if (!fs.existsSync(dir)) {
@@ -177,5 +212,5 @@ export async function uploadBufferToStorage(
     ContentType: contentType
   });
 
-  await s3Client!.send(command);
+  await s3Client.send(command);
 }

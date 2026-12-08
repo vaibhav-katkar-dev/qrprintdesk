@@ -8,7 +8,7 @@ export class R2CleanupWorker {
 
   constructor(private db: Db) {}
 
-  public start(intervalMs: number = 60 * 60 * 1000): void { // Runs hourly by default
+  public start(intervalMs: number = Number(process.env.CLEANUP_INTERVAL_MS || 15 * 60 * 1000)): void { // Runs every 15m by default
     if (this.isRunning) return;
     this.isRunning = true;
     this.intervalId = setInterval(() => this.runCleanupSweep(), intervalMs);

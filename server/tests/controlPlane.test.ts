@@ -5,6 +5,7 @@ import { buildApp, AppInstance } from '../src/app.js';
 import { ensureIndexes } from '../src/db/mongo.js';
 import { transitionJobState, reportPrintOutcome } from '../src/services/stateMachine.js';
 import { generateSecureToken } from '../src/services/auth.js';
+import { deleteR2Object, getPresignedUploadUrl } from '../src/services/r2.js';
 import {
   ShopDocument,
   AgentDocument,
@@ -651,6 +652,63 @@ describe('ShopPrint Cloud Control Plane Test Suite', () => {
       });
       expect(downloadRes.statusCode).toBe(200);
       expect(downloadRes.rawPayload.toString()).toBe(testContent.toString());
+
+      // 5. Delete cleans up local file cleanly
+      const deleted = await deleteR2Object(key);
+      expect(deleted).toBe(true);
+      const verifyAfterDel = await appInstance.fastify.inject({
+        method: 'POST',
+        url: '/api/uploads/verify',
+        payload: { fileKey: key }
+      });
+      expect(JSON.parse(verifyAfterDel.body).exists).toBe(false);
+    });
+
+    it('routes >5MB files to local streaming storage with fallbackUploadUrl and enforces max limit', async () => {
+      const largeInit = await appInstance.fastify.inject({
+        method: 'POST',
+        url: '/api/uploads/presigned-url',
+        payload: {
+          shopSlug: shopA.slug,
+          filename: 'big_manual.pdf',
+          mimeType: 'application/pdf',
+          fileSize: 20 * 1024 * 1024 // 20 MB > 5 MB hybrid threshold
+        }
+      });
+      expect(largeInit.statusCode).toBe(200);
+      const largeMeta = JSON.parse(largeInit.body);
+      expect(largeMeta.storageTarget).toBe('local');
+      expect(largeMeta.uploadUrl).toContain('/api/storage/upload');
+      expect(largeMeta.fallbackUploadUrl).toContain('/api/storage/upload');
+
+      // Direct unit check on getPresignedUploadUrl fallback behavior
+      const helperRes = await getPresignedUploadUrl('shops/test/sample.pdf', 'application/pdf', 300, 10 * 1024 * 1024);
+      expect(helperRes.storageTarget).toBe('local');
+      expect(helperRes.fallbackUrl).toContain('/api/storage/upload');
+
+      // Reject oversized file (>50 MB default) cleanly
+      const oversizeInit = await appInstance.fastify.inject({
+        method: 'POST',
+        url: '/api/uploads/presigned-url',
+        payload: {
+          shopSlug: shopA.slug,
+          filename: 'huge.pdf',
+          mimeType: 'application/pdf',
+          fileSize: 60 * 1024 * 1024
+        }
+      });
+      expect(oversizeInit.statusCode).toBe(400);
+
+      const oversizePut = await appInstance.fastify.inject({
+        method: 'PUT',
+        url: largeMeta.uploadUrl.replace(/^https?:\/\/[^/]+/, ''),
+        headers: {
+          'content-type': 'application/pdf',
+          'content-length': String(60 * 1024 * 1024)
+        },
+        payload: Buffer.from('%PDF-1.4 small body with lying content-length')
+      });
+      expect(oversizePut.statusCode).toBe(413);
     });
   });
 });

@@ -1,16 +1,19 @@
-import { FastifyPluginAsync, FastifyRequest, FastifyReply, RouteShorthandOptions } from 'fastify';
+import { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import fs from 'node:fs';
 import path from 'node:path';
-import { getLocalFilePath, verifyLocalToken } from '../services/r2.js';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { getLocalFilePath, verifyLocalToken, MAX_FILE_SIZE_BYTES, MAX_UPLOAD_MB } from '../services/r2.js';
+
+const STREAM_CHUNK_BYTES = 64 * 1024; // 64 KB chunks keep RAM nearly flat across concurrent 50 MB uploads
 
 export const localStorageRoutes: FastifyPluginAsync = async (fastify) => {
-  // Allow all binary content types for PUT upload endpoint
-  fastify.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: 150 * 1024 * 1024 }, (req, body, done) => {
-    done(null, body);
+  // Pass raw readable stream directly without buffering the entire file in RAM
+  fastify.addContentTypeParser('*', (_req, payload, done) => {
+    done(null, payload);
   });
 
-  // Local storage PUT upload endpoint (receives raw file stream from customer browser)
-  // bodyLimit on addContentTypeParser already covers the 150 MB limit
+  // Local storage PUT upload endpoint (streams raw file chunks straight to disk)
   fastify.put('/storage/upload', async (request: FastifyRequest, reply: FastifyReply) => {
     const key = (request.query as any).key as string;
     const token = (request.query as any).token as string;
@@ -23,28 +26,61 @@ export const localStorageRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.code(403).send({ error: 'Invalid or expired upload token' });
     }
 
-    const targetPath = getLocalFilePath(key);
-    const targetDir = path.dirname(targetPath);
-
-    if (!fs.existsSync(targetDir)) {
-      fs.mkdirSync(targetDir, { recursive: true });
+    const contentLength = Number(request.headers['content-length'] || 0);
+    if (contentLength > MAX_FILE_SIZE_BYTES) {
+      if (typeof (request.body as any)?.destroy === 'function') {
+        (request.body as any).destroy();
+      }
+      return reply.code(413).send({ error: `File size exceeds ${MAX_UPLOAD_MB}MB limit` });
     }
 
+    const targetPath = getLocalFilePath(key);
+    const targetDir = path.dirname(targetPath);
+    const tmpPath = `${targetPath}.tmp.${process.pid}.${Date.now()}`;
+
+    await fs.promises.mkdir(targetDir, { recursive: true });
+
+    let bytesWritten = 0;
     try {
-      const buffer = Buffer.isBuffer(request.body)
-        ? request.body
-        : Buffer.from((request.body as any) || '');
-      await fs.promises.writeFile(targetPath, buffer);
-      const stat = fs.statSync(targetPath);
+      const body = request.body as any;
+
+      if (body && typeof body.pipe === 'function') {
+        const byteGuard = new Transform({
+          transform(chunk, _encoding, callback) {
+            bytesWritten += chunk.length;
+            if (bytesWritten > MAX_FILE_SIZE_BYTES) {
+              const err: any = new Error(`File size exceeds ${MAX_UPLOAD_MB}MB limit`);
+              err.statusCode = 413;
+              callback(err);
+              return;
+            }
+            callback(null, chunk);
+          }
+        });
+
+        await pipeline(body, byteGuard, fs.createWriteStream(tmpPath, { highWaterMark: STREAM_CHUNK_BYTES }));
+        await fs.promises.rename(tmpPath, targetPath);
+      } else {
+        const buffer = Buffer.isBuffer(body) ? body : Buffer.from(body || '');
+        if (buffer.length > MAX_FILE_SIZE_BYTES) {
+          return reply.code(413).send({ error: `File size exceeds ${MAX_UPLOAD_MB}MB limit` });
+        }
+        bytesWritten = buffer.length;
+        await fs.promises.writeFile(targetPath, buffer);
+      }
 
       return reply.code(200).send({
         success: true,
         key,
-        size: stat.size,
-        message: 'File stored successfully on local test device'
+        size: bytesWritten,
+        message: 'File stored successfully via streaming disk write'
       });
     } catch (err: any) {
-      return reply.code(500).send({ error: `Upload write failed: ${err.message}` });
+      try {
+        if (fs.existsSync(tmpPath)) await fs.promises.unlink(tmpPath);
+      } catch (_) {}
+      const code = err?.statusCode === 413 ? 413 : 500;
+      return reply.code(code).send({ error: code === 413 ? err.message : `Upload write failed: ${err.message}` });
     }
   });
 
@@ -60,7 +96,7 @@ export const localStorageRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.code(404).send({ error: 'File not found in local storage' });
     }
 
-    const stat = fs.statSync(targetPath);
+    const stat = await fs.promises.stat(targetPath);
     const ext = path.extname(targetPath).toLowerCase();
     let mimeType = 'application/octet-stream';
     if (ext === '.pdf') mimeType = 'application/pdf';
@@ -75,6 +111,6 @@ export const localStorageRoutes: FastifyPluginAsync = async (fastify) => {
     reply.header('Content-Length', stat.size);
     reply.header('Content-Disposition', `inline; filename="${path.basename(targetPath)}"`);
 
-    return reply.send(fs.createReadStream(targetPath));
+    return reply.send(fs.createReadStream(targetPath, { highWaterMark: STREAM_CHUNK_BYTES }));
   });
 };

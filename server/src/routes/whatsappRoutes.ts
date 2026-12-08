@@ -284,7 +284,8 @@ export const whatsappRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }
               const orderId = `ord_wa_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
               const tokenShort = orderId.slice(-4).toUpperCase();
               const now = new Date();
-              const retentionUntil = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+              const retentionHours = Math.max(1, Number(process.env.DEFAULT_RETENTION_HOURS || 24));
+              const retentionUntil = new Date(now.getTime() + retentionHours * 60 * 60 * 1000);
 
               // 6. Create Order Document in MongoDB
               const orderDoc: OrderDocument = {
