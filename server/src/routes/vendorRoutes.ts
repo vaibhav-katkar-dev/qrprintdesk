@@ -75,15 +75,16 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       db.collection<JobDocument>('jobs').countDocuments({ shopId, status: 'REJECTED', createdAt: { $gte: todayStart } }),
     ]);
 
+    // Show full 100% order revenue (counter cash / direct UPI — no online commission cut)
     const revenueResult = await db.collection<OrderDocument>('orders').aggregate([
       { $match: { shopId, status: { $in: ['PAID', 'QUEUED', 'DOWNLOADING', 'PRINT_SUBMITTED', 'COMPLETED'] }, createdAt: { $gte: todayStart } } },
-      { $group: { _id: null, total: { $sum: '$pricing.vendorSharePaise' } } }
+      { $group: { _id: null, total: { $sum: '$pricing.amountPaise' } } }
     ]).toArray();
     const revenueToday = revenueResult[0]?.total ?? 0;
 
     const totalRevenueResult = await db.collection<OrderDocument>('orders').aggregate([
       { $match: { shopId, status: { $in: ['PAID', 'QUEUED', 'DOWNLOADING', 'PRINT_SUBMITTED', 'COMPLETED'] } } },
-      { $group: { _id: null, total: { $sum: '$pricing.vendorSharePaise' } } }
+      { $group: { _id: null, total: { $sum: '$pricing.amountPaise' } } }
     ]).toArray();
     const totalRevenue = totalRevenueResult[0]?.total ?? 0;
 
@@ -967,7 +968,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       if (dailyMap[key]) {
         dailyMap[key].orders++;
         dailyMap[key].grossPaise += o.pricing?.amountPaise || 0;
-        dailyMap[key].vendorPaise += o.pricing?.vendorSharePaise || 0;
+        dailyMap[key].vendorPaise += o.pricing?.amountPaise || 0;
         const orderPages = (o.files || []).reduce((acc, f) => acc + (f.pageCount || 1), 0) * (o.printOptions?.copies || 1);
         dailyMap[key].totalPages += orderPages;
       }
@@ -977,7 +978,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       date: d.date,
       orders: d.orders,
       grossRupees: (d.grossPaise / 100).toFixed(2),
-      vendorShareRupees: (d.vendorPaise / 100).toFixed(2),
+      vendorShareRupees: (d.grossPaise / 100).toFixed(2),
       totalPages: d.totalPages
     }));
 
@@ -986,8 +987,8 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       summary: {
         totalOrders: paidOrders.length,
         grossRupees: (totalGrossPaise / 100).toFixed(2),
-        vendorShareRupees: (totalVendorPaise / 100).toFixed(2),
-        platformFeeRupees: (totalPlatformPaise / 100).toFixed(2),
+        vendorShareRupees: (totalGrossPaise / 100).toFixed(2),
+        platformFeeRupees: '0.00',
         avgOrderRupees: paidOrders.length > 0 ? (totalGrossPaise / paidOrders.length / 100).toFixed(2) : '0.00',
         completedOrders: completedCount,
         failedOrders: failedCount,
@@ -1058,7 +1059,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     let curGross = 0, curVendor = 0, curBw = 0, curColor = 0, curPages = 0;
     for (const o of curOrders) {
       curGross += o.pricing?.amountPaise || 0;
-      curVendor += o.pricing?.vendorSharePaise || 0;
+      curVendor += o.pricing?.amountPaise || 0;
       const pg = (o.files || []).reduce((a, f) => a + (f.pageCount || 1), 0) * (o.printOptions?.copies || 1);
       curPages += pg;
       if (o.printOptions?.colorMode === 'color') curColor += pg; else curBw += pg;
@@ -1081,7 +1082,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       yearMonth: m.yearMonth,
       totalOrders: m.totalOrders || 0,
       grossRupees: ((m.grossPaise || 0) / 100).toFixed(2),
-      vendorShareRupees: ((m.vendorSharePaise || 0) / 100).toFixed(2),
+      vendorShareRupees: ((m.grossPaise || m.vendorSharePaise || 0) / 100).toFixed(2),
       bwPages: m.bwPages || 0,
       colorPages: m.colorPages || 0,
       totalPages: m.totalPages || 0

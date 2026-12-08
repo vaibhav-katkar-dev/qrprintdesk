@@ -42,16 +42,16 @@ const docCacheDir = path.join(userDataPath, 'doc-cache');
 if (!fs.existsSync(docCacheDir)) fs.mkdirSync(docCacheDir, { recursive: true });
 
 const DOC_CACHE_MAX_BYTES = 500 * 1024 * 1024; // 500 MB
-const DOC_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const DEFAULT_DOC_CACHE_HOURS = 24; // Default 24 hours local retention
 
-/** Return the cached local path for a job file if it exists, otherwise null */
+/** Return the cached local path for a job file if it exists and is non-empty, otherwise null */
 function getCachedFilePath(jobId, index) {
-  // List files matching jobId_<index>.* pattern
+  if (!jobId) return null;
   try {
-    const files = fs.readdirSync(docCacheDir).filter(f => f.startsWith(`${jobId}_${index}.`));
-    if (files.length > 0) {
-      const full = path.join(docCacheDir, files[0]);
-      if (fs.existsSync(full)) return full;
+    const files = fs.readdirSync(docCacheDir).filter(f => f.startsWith(`${jobId}_${index}.`) && !f.includes('.tmp.'));
+    for (const fname of files) {
+      const full = path.join(docCacheDir, fname);
+      if (fs.existsSync(full) && fs.statSync(full).size > 0) return full;
     }
   } catch (_) {}
   return null;
@@ -60,15 +60,15 @@ function getCachedFilePath(jobId, index) {
 /** Download to doc-cache and return local path (deduplicated against concurrent requests) */
 const _inflightDownloads = new Map();
 async function downloadToCache(url, jobId, index, ext) {
+  const existing = getCachedFilePath(jobId, index);
+  if (existing) return existing;
+
   const dest = path.join(docCacheDir, `${jobId}_${index}${ext}`);
-  if (fs.existsSync(dest)) {
-    try {
-      if (fs.statSync(dest).size > 0) return dest;
-      fs.unlinkSync(dest);
-    } catch (_) {}
-  }
   if (_inflightDownloads.has(dest)) {
     return _inflightDownloads.get(dest);
+  }
+  if (!url) {
+    throw new Error('Document URL not available yet');
   }
   const p = (async () => {
     try {
@@ -82,23 +82,29 @@ async function downloadToCache(url, jobId, index, ext) {
   return p;
 }
 
-/** Evict stale/oversized entries from doc-cache (runs once at startup) */
+/** Evict stale/oversized entries from doc-cache based on configured docCacheHours */
 function evictDocCache() {
   try {
+    const cfg = loadConfig();
+    const hours = Number(cfg.docCacheHours ?? DEFAULT_DOC_CACHE_HOURS);
+    const maxAgeMs = hours > 0 ? hours * 60 * 60 * 1000 : 0;
     const now = Date.now();
+
     let entries = fs.readdirSync(docCacheDir).map(f => {
       const fp = path.join(docCacheDir, f);
       try { const s = fs.statSync(fp); return { fp, size: s.size, mtimeMs: s.mtimeMs }; } catch { return null; }
     }).filter(Boolean);
 
-    // Remove files older than 7 days first
-    for (const e of entries) {
-      if (now - e.mtimeMs > DOC_CACHE_MAX_AGE_MS) {
-        try { fs.unlinkSync(e.fp); } catch (_) {}
+    // Remove files older than configured hours (default 24h)
+    if (maxAgeMs > 0) {
+      for (const e of entries) {
+        if (now - e.mtimeMs > maxAgeMs) {
+          try { fs.unlinkSync(e.fp); } catch (_) {}
+        }
       }
     }
 
-    // If still over limit, remove oldest first
+    // Also enforce max disk cap (500 MB), removing oldest first
     entries = fs.readdirSync(docCacheDir).map(f => {
       const fp = path.join(docCacheDir, f);
       try { const s = fs.statSync(fp); return { fp, size: s.size, mtimeMs: s.mtimeMs }; } catch { return null; }
@@ -114,8 +120,9 @@ function evictDocCache() {
   }
 }
 
-// Run eviction asynchronously at startup â€” no blocking
+// Run eviction asynchronously at startup & every 30 minutes
 setImmediate(evictDocCache);
+setInterval(evictDocCache, 30 * 60 * 1000);
 
 function loadConfig() {
   // If user config exists, load it
@@ -128,6 +135,7 @@ function loadConfig() {
         cfg.serverUrl = 'https://print.qrprintdesk.in';
         saveConfig(cfg);
       }
+      if (cfg.docCacheHours === undefined) cfg.docCacheHours = DEFAULT_DOC_CACHE_HOURS;
       return cfg;
     } catch (e) {
       console.error('Failed to parse user config:', e);
@@ -144,6 +152,7 @@ function loadConfig() {
     autoPrint: true,
     soundAlert: true,
     autoEnhance: true,
+    docCacheHours: DEFAULT_DOC_CACHE_HOURS,
     printerName: ''
   };
 }
@@ -226,7 +235,39 @@ ipcMain.handle('get-config', async () => {
 });
 
 ipcMain.handle('save-config', async (event, newConfig) => {
-  return saveConfig(newConfig);
+  const res = saveConfig(newConfig);
+  setImmediate(evictDocCache);
+  return res;
+});
+
+ipcMain.handle('get-doc-cache-stats', async () => {
+  try {
+    const entries = fs.readdirSync(docCacheDir).filter(f => !f.includes('.tmp.'));
+    let totalBytes = 0;
+    for (const f of entries) {
+      try { totalBytes += fs.statSync(path.join(docCacheDir, f)).size; } catch (_) {}
+    }
+    return { fileCount: entries.length, totalBytes };
+  } catch {
+    return { fileCount: 0, totalBytes: 0 };
+  }
+});
+
+ipcMain.handle('clear-doc-cache', async () => {
+  let deletedCount = 0;
+  let freedBytes = 0;
+  try {
+    const entries = fs.readdirSync(docCacheDir);
+    for (const f of entries) {
+      const fp = path.join(docCacheDir, f);
+      try {
+        freedBytes += fs.statSync(fp).size;
+        fs.unlinkSync(fp);
+        deletedCount++;
+      } catch (_) {}
+    }
+  } catch (_) {}
+  return { success: true, deletedCount, freedBytes };
 });
 
 function ensureSumatraSettings() {
@@ -1039,8 +1080,14 @@ ipcMain.handle('merge-job-preview', async (event, data) => {
   }
 });
 
-// Helper: Resolve and cache a job file locally, returning localPath + file:// URL
+// Helper: Resolve and cache a job file locally, returning localPath + file:// URL + exact byte size
 async function ensureCachedJobFile(data) {
+  if (typeof data === 'object' && data?.targetPath && fs.existsSync(data.targetPath)) {
+    const stat = fs.statSync(data.targetPath);
+    const ext = (path.extname(data.targetPath) || '.pdf').toLowerCase();
+    return { targetPath: data.targetPath, ext, localFileUrl: pathToFileURL(data.targetPath).href, fileSize: stat.size, fromCache: true };
+  }
+
   const fileUrl = typeof data === 'string' ? data : data?.fileUrl;
   const filename = typeof data === 'object' ? data?.filename : '';
   const jobId = typeof data === 'object' ? data?.jobId : null;
@@ -1056,14 +1103,23 @@ async function ensureCachedJobFile(data) {
   if (!ext) ext = '.pdf';
 
   let targetPath;
+  let fromCache = false;
   if (jobId) {
-    targetPath = await downloadToCache(fileUrl, jobId, index, ext);
+    const existing = getCachedFilePath(jobId, index);
+    if (existing) {
+      targetPath = existing;
+      fromCache = true;
+    } else {
+      targetPath = await downloadToCache(fileUrl, jobId, index, ext);
+    }
   } else {
     const crypto = require('node:crypto');
     const hash = crypto.createHash('md5').update(fileUrl || filename || Date.now().toString()).digest('hex').substring(0, 12);
     targetPath = await downloadToCache(fileUrl, `pv_${hash}`, 0, ext);
   }
-  return { targetPath, ext: ext.toLowerCase(), localFileUrl: pathToFileURL(targetPath).href };
+  const resolvedExt = (path.extname(targetPath) || ext).toLowerCase();
+  const fileSize = fs.existsSync(targetPath) ? fs.statSync(targetPath).size : 0;
+  return { targetPath, ext: resolvedExt, localFileUrl: pathToFileURL(targetPath).href, fileSize, fromCache };
 }
 
 // IPC: Fast Pre-Cache / Lightweight Inline Preview URL
@@ -1076,14 +1132,18 @@ ipcMain.handle('cache-job-file', async (event, data) => {
   }
 });
 
-// IPC: Preview Job Externally (Default Browser / OS App)
+// IPC: Preview Job Externally (Fast SumatraPDF for PDFs, OS default app for other types)
 ipcMain.handle('preview-job', async (event, data) => {
   try {
     if (data && data.mode === 'browser' && data.fileUrl && (data.fileUrl.startsWith('http://') || data.fileUrl.startsWith('https://'))) {
       await shell.openExternal(data.fileUrl);
       return { success: true };
     }
-    const { targetPath } = await ensureCachedJobFile(data);
+    const { targetPath, ext } = await ensureCachedJobFile(data);
+    if (ext === '.pdf' && fs.existsSync(sumatraExe)) {
+      execFile(sumatraExe, [targetPath], () => {});
+      return { success: true };
+    }
     const openErr = await shell.openPath(targetPath);
     if (openErr) {
       console.warn('shell.openPath failed, opening with SumatraPDF:', openErr);

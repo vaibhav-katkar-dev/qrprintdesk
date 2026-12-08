@@ -364,7 +364,7 @@ function setupEventListeners() {
   document.getElementById('confirm-reject-btn').addEventListener('click', confirmReject);
 
   // Pay at counter toggle handler
-  const pacToggle = document.getElementById('settings-pay-at-counter');
+  const pacToggle = document.getElementById('settings-pay-counter') || document.getElementById('settings-pay-at-counter');
   if (pacToggle) {
     pacToggle.addEventListener('change', (e) => {
       const row = document.getElementById('pac-autoprint-row');
@@ -382,12 +382,17 @@ function applyConfigUI() {
   document.getElementById('settings-auto-enhance').checked = config.autoEnhance !== false;
   document.getElementById('settings-sound-alert').checked  = config.soundAlert  !== false;
 
-  const pacInput = document.getElementById('settings-pay-at-counter');
+  const cacheSel = document.getElementById('settings-doc-cache-hours');
+  if (cacheSel) {
+    cacheSel.value = String(config.docCacheHours ?? 24);
+  }
+
+  const pacInput = document.getElementById('settings-pay-counter') || document.getElementById('settings-pay-at-counter');
   const pacAutoPrintInput = document.getElementById('settings-pac-autoprint');
   const pacRow = document.getElementById('pac-autoprint-row');
   if (pacInput) {
-    pacInput.checked = config.payAtCounter === true;
-    if (pacRow) pacRow.style.display = config.payAtCounter ? 'flex' : 'none';
+    pacInput.checked = config.payAtCounter !== false;
+    if (pacRow) pacRow.style.display = pacInput.checked ? 'flex' : 'none';
   }
   if (pacAutoPrintInput) {
     pacAutoPrintInput.checked = config.pacAutoPrint === true;
@@ -887,39 +892,49 @@ function buildOptsDisplay(o) {
   return `<div class="opts-pill">${tags.map(t => `<span class="opt-tag">${t}</span>`).join('')}</div>`;
 }
 
-//  Job Detail Modal 
+//  Job Detail Modal (Instant Render — Zero Blocking PowerShell / Network Waits)
+window._cachedPrintersList = window._cachedPrintersList || [];
+
 window.openJobModal = async function(jobId) {
   currentJobModalId = jobId;
   document.getElementById('job-modal').classList.add('active');
-  document.getElementById('job-modal-content').innerHTML = '<div style="text-align:center;padding:32px;color:var(--text-dim);">Loading job specifications...</div>';
-  document.getElementById('job-modal-actions').innerHTML = '';
 
   try {
     const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
 
-    //  Find job from cache (avoid re-fetching all 50 jobs) 
-    let job = null;
-    const cachedJobs = _apiCache.get('jobs');
-    if (cachedJobs) job = (cachedJobs.data.jobs || []).find(j => j.jobId === jobId);
-
-    // Fetch jobs only if not in cache
+    // 1. Find job instantaneously from live memory list or cache first
+    let job = allFetchedJobs.find(j => j.jobId === jobId) || null;
     if (!job) {
+      const cachedJobs = _apiCache.get('jobs');
+      if (cachedJobs) job = (cachedJobs.data.jobs || []).find(j => j.jobId === jobId);
+    }
+
+    if (!job) {
+      document.getElementById('job-modal-content').innerHTML = '<div style="text-align:center;padding:32px;color:var(--text-dim);">Loading job specifications...</div>';
+      document.getElementById('job-modal-actions').innerHTML = '';
       const data = await apiFetch('jobs', `${config.serverUrl}/api/vendor/jobs?limit=50`, { headers: hdr }, CACHE_TTL.jobs);
       job = (data.jobs || []).find(j => j.jobId === jobId);
     }
     if (!job) throw new Error('Job not found');
 
-    // Get presigned download URLs & available Windows printers in parallel
-    let downloadUrls = [];
-    let printersList = [];
-    try {
-      const [dlMeta, printers] = await Promise.all([
-        apiFetch(`dlurl:${jobId}`, `${config.serverUrl}/api/agent/jobs/${jobId}/download-url`, { headers: hdr }, CACHE_TTL.dlurl).catch(() => ({ files: [] })),
-        window.electronAPI.getPrinters().catch(() => [])
-      ]);
-      downloadUrls = dlMeta.files || [];
-      printersList = Array.isArray(printers) ? printers : [];
-    } catch (_) {}
+    // Use cached printers list immediately (refresh quietly in background if empty)
+    const printersList = Array.isArray(window._cachedPrintersList) ? window._cachedPrintersList : [];
+    if (printersList.length === 0) {
+      loadPrinters().then(() => {
+        const sel = document.getElementById(`override-printer-${jobId}`);
+        if (sel && Array.isArray(window._cachedPrintersList) && window._cachedPrintersList.length) {
+          const curVal = window.jobOverrides?.[jobId]?.printerName || config.printerName || '';
+          sel.innerHTML = [
+            `<option value="">(Windows Default${config.printerName ? ' · Active: ' + escHtml(config.printerName) : ''})</option>`,
+            ...window._cachedPrintersList.map(p => `<option value="${escHtml(p.name)}" ${curVal === p.name ? 'selected' : ''}>${escHtml(p.displayName || p.name)}${p.status ? ' (' + escHtml(p.status) + ')' : ''}</option>`)
+          ].join('');
+        }
+      }).catch(() => {});
+    }
+
+    // Grab any already-cached download URLs without awaiting network first
+    const cachedDl = _apiCache.get(`dlurl:${jobId}`);
+    let downloadUrls = (cachedDl && cachedDl.data && Array.isArray(cachedDl.data.files)) ? cachedDl.data.files : [];
 
     const o   = job.order || {};
     const pickupCode = o.pickupCode || job.pickupCode || (job.orderId ? '#' + job.orderId.slice(-4).toUpperCase() : (job.jobId ? '#' + job.jobId.slice(-4).toUpperCase() : '-'));
@@ -1212,8 +1227,15 @@ window.openJobModal = async function(jobId) {
 
     document.getElementById('job-modal-actions').innerHTML = actionsHtml;
 
-    // Non-blocking background pre-cache so clicking "View" opens instantaneously in < 50ms
-    _precacheJobFiles(jobId, files, downloadUrls);
+    // Non-blocking: fetch download URLs if not yet cached, then pre-cache & load thumbnails cleanly
+    if (downloadUrls.length > 0) {
+      _precacheJobFiles(jobId, files, downloadUrls);
+    } else {
+      _getJobDownloadMeta(jobId, false, true).then((dlMeta) => {
+        const freshUrls = dlMeta?.files || [];
+        if (freshUrls.length > 0) _precacheJobFiles(jobId, files, freshUrls);
+      }).catch(() => {});
+    }
   } catch (err) {
     document.getElementById('job-modal-content').innerHTML = `<div style="color:var(--red);padding:20px;">${err.message}</div>`;
   }
@@ -1274,20 +1296,34 @@ window.closeDocViewer = function() {
   document.getElementById('doc-viewer-modal').classList.remove('active');
   const pdfEl = document.getElementById('doc-viewer-pdf');
   const imgEl = document.getElementById('doc-viewer-img');
-  if (pdfEl) pdfEl.src = 'about:blank';
-  if (imgEl) imgEl.src = '';
+  const fbTitle = document.getElementById('doc-viewer-fallback-title');
+  const fbDesc = document.getElementById('doc-viewer-fallback-desc');
+  if (pdfEl) { pdfEl.src = 'about:blank'; pdfEl.style.display = 'none'; }
+  if (imgEl) { imgEl.src = ''; imgEl.style.display = 'none'; }
+  if (fbTitle) fbTitle.innerText = 'Preview not available inline for this format';
+  if (fbDesc) fbDesc.innerText = 'Open safely in fast PDF reader or browser to view this document without slowing down the print station.';
 };
 
 window.openViewerFileInBrowser = async function() {
-  if (!_viewerState.fileUrl && !_viewerState.targetPath) return;
+  if (!_viewerState.fileUrl && !_viewerState.targetPath && !_viewerState.jobId) return;
   try {
-    if (_viewerState.isMerged && _viewerState.localFileUrl) {
+    if (_viewerState.targetPath) {
+      await window.electronAPI.previewJob({
+        targetPath: _viewerState.targetPath,
+        fileUrl: _viewerState.fileUrl,
+        filename: _viewerState.filename,
+        jobId: _viewerState.jobId,
+        index: _viewerState.index
+      });
+    } else if (_viewerState.isMerged && _viewerState.localFileUrl) {
       await window.electronAPI.openExternal(_viewerState.localFileUrl);
     } else if (_viewerState.fileUrl && (_viewerState.fileUrl.startsWith('http://') || _viewerState.fileUrl.startsWith('https://'))) {
       await window.electronAPI.openExternal(_viewerState.fileUrl);
     } else {
+      const meta = await _getJobDownloadMeta(_viewerState.jobId, true, true);
+      const dl = (meta?.files || [])[_viewerState.index] || {};
       await window.electronAPI.previewJob({
-        fileUrl: _viewerState.fileUrl,
+        fileUrl: dl.downloadUrl || _viewerState.fileUrl,
         filename: _viewerState.filename,
         jobId: _viewerState.jobId,
         index: _viewerState.index
@@ -1306,12 +1342,11 @@ window.printCurrentViewerFile = async function() {
   }
 };
 
+const LARGE_PDF_INLINE_LIMIT_BYTES = 10 * 1024 * 1024; // >10 MB PDFs open via SumatraPDF to prevent renderer lag/crash
+
 window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) {
-  const fileUrl = decodeURIComponent(encodedUrl || '');
-  if (!fileUrl) {
-    showToast('Document download URL not available.', 'error');
-    return;
-  }
+  let fileUrl = decodeURIComponent(encodedUrl || '');
+  const safeIndex = index ?? 0;
 
   const modal = document.getElementById('doc-viewer-modal');
   const titleEl = document.getElementById('doc-viewer-title');
@@ -1320,9 +1355,11 @@ window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) 
   const imgEl = document.getElementById('doc-viewer-img');
   const pdfEl = document.getElementById('doc-viewer-pdf');
   const fallbackEl = document.getElementById('doc-viewer-fallback');
+  const fbTitleEl = document.getElementById('doc-viewer-fallback-title');
+  const fbDescEl = document.getElementById('doc-viewer-fallback-desc');
   const toolbarEl = document.getElementById('doc-viewer-img-toolbar');
 
-  _viewerState = { jobId, index: index ?? 0, fileUrl, localFileUrl: '', targetPath: '', filename: filename || 'Document', ext: '', zoom: 1, rotation: 0 };
+  _viewerState = { jobId, index: safeIndex, fileUrl, localFileUrl: '', targetPath: '', filename: filename || 'Document', ext: '', zoom: 1, rotation: 0 };
   _applyViewerTransform();
 
   if (titleEl) titleEl.innerText = filename || 'Document Preview';
@@ -1334,7 +1371,20 @@ window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) 
   modal.classList.add('active');
 
   try {
-    const res = await window.electronAPI.cacheJobFile({ fileUrl, filename, jobId, index: index ?? 0 });
+    // 1. Check local cache first (works even if fileUrl is empty or expired)
+    let res = await window.electronAPI.cacheJobFile({ fileUrl, filename, jobId, index: safeIndex });
+
+    // 2. If not cached and URL missing or expired, fetch a fresh presigned URL automatically & retry
+    if ((!res || !res.success) && jobId) {
+      const meta = await _getJobDownloadMeta(jobId, true, true);
+      const freshFile = (meta?.files || [])[safeIndex] || (meta?.files || []).find(d => d.originalFilename === filename) || {};
+      if (freshFile.downloadUrl) {
+        fileUrl = freshFile.downloadUrl;
+        _viewerState.fileUrl = fileUrl;
+        res = await window.electronAPI.cacheJobFile({ fileUrl, filename, jobId, index: safeIndex });
+      }
+    }
+
     if (!res || !res.success) {
       throw new Error(res?.error || 'Could not load preview');
     }
@@ -1343,6 +1393,7 @@ window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) 
     _viewerState.ext = res.ext || '';
 
     const ext = (res.ext || '').toLowerCase();
+    const fileSize = Number(res.fileSize || 0);
     if (badgeEl) badgeEl.innerText = ext.replace('.', '').toUpperCase() || 'FILE';
     if (loadingEl) loadingEl.style.display = 'none';
 
@@ -1351,13 +1402,25 @@ window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) 
       imgEl.style.display = 'block';
       toolbarEl.style.display = 'flex';
     } else if (ext === '.pdf') {
-      pdfEl.src = `${res.localFileUrl}#toolbar=1&navpanes=0&view=FitH`;
-      pdfEl.style.display = 'block';
+      if (fileSize > LARGE_PDF_INLINE_LIMIT_BYTES) {
+        // Large PDF (>10 MB): open safely in lightweight SumatraPDF so Electron never freezes or crashes
+        if (fbTitleEl) fbTitleEl.innerText = `Large PDF (${formatSize(fileSize)}) — Opened in Fast Reader`;
+        if (fbDescEl) fbDescEl.innerText = 'Opened externally in SumatraPDF to keep the print queue smooth and prevent memory spikes.';
+        fallbackEl.style.display = 'block';
+        window.electronAPI.previewJob({ targetPath: res.targetPath, filename, jobId, index: safeIndex }).catch(() => {});
+      } else {
+        pdfEl.src = `${res.localFileUrl}#toolbar=1&navpanes=0&view=FitH`;
+        pdfEl.style.display = 'block';
+      }
     } else {
+      if (fbTitleEl) fbTitleEl.innerText = 'Preview not available inline for this format';
+      if (fbDescEl) fbDescEl.innerText = 'Click Open in Browser / Reader below to view this document safely.';
       fallbackEl.style.display = 'block';
     }
   } catch (err) {
     if (loadingEl) loadingEl.style.display = 'none';
+    if (fbTitleEl) fbTitleEl.innerText = 'Document could not be previewed inline';
+    if (fbDescEl) fbDescEl.innerText = err.message || 'Try printing or opening externally.';
     if (fallbackEl) fallbackEl.style.display = 'block';
     showToast(`Preview notice: ${err.message}`, 'error');
   }
@@ -1782,10 +1845,11 @@ window.runVendorMergeAction = async function(jobId, action) {
   }
 };
 
-/** Shared helper: get cached download-url metadata for a job (or fetch if stale) */
-async function _getJobDownloadMeta(jobId) {
+/** Shared helper: get cached download-url metadata for a job (or fetch fresh if stale/forced) */
+async function _getJobDownloadMeta(jobId, force = false, prefetchOnly = false) {
   const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
-  return apiFetch(`dlurl:${jobId}`, `${config.serverUrl}/api/agent/jobs/${jobId}/download-url`, { headers: hdr }, CACHE_TTL.dlurl);
+  const suffix = prefetchOnly ? '?prefetch=1' : '';
+  return apiFetch(`dlurl:${jobId}`, `${config.serverUrl}/api/agent/jobs/${jobId}/download-url${suffix}`, { headers: hdr }, CACHE_TTL.dlurl, force);
 }
 
 function _applyFileOverrides(jobId, files) {
@@ -1808,9 +1872,14 @@ window.printSingleFileFromJob = async function(jobId, idx) {
   const btn = typeof event !== 'undefined' && event && event.target && event.target.closest ? event.target.closest('button') : null;
   if (btn) { btn.disabled = true; btn.innerText = 'Printing...'; }
   try {
-    const meta = await _getJobDownloadMeta(jobId);
-    const allFiles = _applyFileOverrides(jobId, meta.files);
-    const singleFile = allFiles[idx];
+    let meta = await _getJobDownloadMeta(jobId);
+    let allFiles = _applyFileOverrides(jobId, meta.files);
+    let singleFile = allFiles[idx];
+    if (!singleFile) {
+      meta = await _getJobDownloadMeta(jobId, true);
+      allFiles = _applyFileOverrides(jobId, meta.files);
+      singleFile = allFiles[idx];
+    }
     if (!singleFile) {
       showToast('File not found in job', 'error');
       return;
@@ -1819,12 +1888,25 @@ window.printSingleFileFromJob = async function(jobId, idx) {
     const effectivePrintOptions = Object.assign({}, meta.printOptions, overrides, {
       colorMode: singleFile.colorMode || meta.printOptions?.colorMode
     });
-    const r = await window.electronAPI.printJob({
+    let r = await window.electronAPI.printJob({
       jobId,
       downloadUrls: [singleFile],
       printOptions: effectivePrintOptions,
       skipServerComplete: true
     });
+    if (!r.success && /HTTP 40[34]/i.test(r.error || '')) {
+      meta = await _getJobDownloadMeta(jobId, true);
+      allFiles = _applyFileOverrides(jobId, meta.files);
+      singleFile = allFiles[idx];
+      if (singleFile) {
+        r = await window.electronAPI.printJob({
+          jobId,
+          downloadUrls: [singleFile],
+          printOptions: effectivePrintOptions,
+          skipServerComplete: true
+        });
+      }
+    }
     if (r.success) {
       showToast(`Sent ${singleFile.filename || 'document'} to printer`, 'success');
       logPrinterActivity(`Printed single file ${singleFile.filename || `#${idx + 1}`} for job #${jobId.substring(0, 8)}`, 'blue');
@@ -1843,12 +1925,16 @@ window.printJobRow = async function(jobId) {
   if (btn) { btn.disabled = true; btn.innerText = 'Printing...'; }
 
   try {
-    // Uses cached presigned URL — no extra round-trip if viewed recently
-    const meta = await _getJobDownloadMeta(jobId);
-    const downloadUrls = _applyFileOverrides(jobId, meta.files);
+    let meta = await _getJobDownloadMeta(jobId);
+    let downloadUrls = _applyFileOverrides(jobId, meta.files);
     const overrides = (window.jobOverrides && window.jobOverrides[jobId]) || {};
     const effectivePrintOptions = Object.assign({}, meta.printOptions, overrides);
-    const r = await window.electronAPI.printJob({ jobId, downloadUrls, printOptions: effectivePrintOptions });
+    let r = await window.electronAPI.printJob({ jobId, downloadUrls, printOptions: effectivePrintOptions });
+    if (!r.success && /HTTP 40[34]/i.test(r.error || '')) {
+      meta = await _getJobDownloadMeta(jobId, true);
+      downloadUrls = _applyFileOverrides(jobId, meta.files);
+      r = await window.electronAPI.printJob({ jobId, downloadUrls, printOptions: effectivePrintOptions });
+    }
     if (r.success) {
       showToast(`[PRINT] Job #${jobId.substring(0, 8)} sent to printer!`, 'success');
       logPrinterActivity(`Job #${jobId.substring(0, 8)} sent to printer`, 'blue');
@@ -2085,6 +2171,7 @@ function downloadCounterPoster() {
 async function loadPrinters() {
   try {
     const printers = await window.electronAPI.getPrinters();
+    window._cachedPrintersList = Array.isArray(printers) ? printers : [];
     const selectSettings = document.getElementById('settings-printer-select');
     const selectSide     = document.getElementById('right-panel-printer-select');
 
@@ -2254,8 +2341,37 @@ async function loadSettingsFromServer() {
       }
     }
   } catch (e) { console.error('Load settings failed:', e); }
+  const cacheSel = document.getElementById('settings-doc-cache-hours');
+  if (cacheSel) cacheSel.value = String(config.docCacheHours ?? 24);
+  refreshDocCacheStats();
   loadPrinters();
 }
+
+async function refreshDocCacheStats() {
+  const lbl = document.getElementById('cache-stats-label');
+  if (!lbl || !window.electronAPI?.getDocCacheStats) return;
+  try {
+    const st = await window.electronAPI.getDocCacheStats();
+    const mb = ((st?.totalBytes || 0) / (1024 * 1024)).toFixed(1);
+    lbl.innerText = `${st?.fileCount || 0} file(s) · ${mb} MB used`;
+  } catch (_) {}
+}
+
+window.clearLocalDocCacheNow = async function() {
+  if (!window.electronAPI?.clearDocCache) return;
+  const btn = document.getElementById('clear-cache-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await window.electronAPI.clearDocCache();
+    const mb = ((res?.freedBytes || 0) / (1024 * 1024)).toFixed(1);
+    showToast(`Cleared ${res?.deletedCount || 0} cached file(s) (${mb} MB freed)`, 'success');
+    await refreshDocCacheStats();
+  } catch (e) {
+    showToast(`Cache clear failed: ${e.message}`, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
 
 function setCheck(id, val) {
   const el = document.getElementById(id);
@@ -2275,6 +2391,8 @@ async function saveSettings() {
   config.serverUrl   = document.getElementById('settings-server-url')?.value.trim() || config.serverUrl;
   config.autoEnhance = document.getElementById('settings-auto-enhance')?.checked !== false;
   config.soundAlert  = document.getElementById('settings-sound-alert')?.checked !== false;
+  const cacheHoursEl = document.getElementById('settings-doc-cache-hours');
+  if (cacheHoursEl) config.docCacheHours = Number(cacheHoursEl.value) || 24;
 
   const payCounterEl = document.getElementById('settings-pay-counter');
   const pacAutoEl    = document.getElementById('settings-pac-autoprint');

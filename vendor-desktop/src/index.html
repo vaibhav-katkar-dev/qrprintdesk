@@ -594,6 +594,23 @@
               </div>
             </label>
           </div>
+          <div class="form-group" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);margin-bottom:0;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <label class="form-label" style="margin-bottom:0;">Local Document Cache Auto-Delete</label>
+              <span id="cache-stats-label" style="font-size:11px;color:var(--text-muted);font-weight:600;">Checking cache...</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <select id="settings-doc-cache-hours" class="form-select" style="flex:1;">
+                <option value="6">Delete after 6 Hours</option>
+                <option value="12">Delete after 12 Hours</option>
+                <option value="24" selected>Delete after 24 Hours (Recommended)</option>
+                <option value="48">Delete after 48 Hours</option>
+                <option value="168">Delete after 7 Days</option>
+              </select>
+              <button type="button" id="clear-cache-btn" class="btn btn-secondary btn-sm" onclick="clearLocalDocCacheNow()">Clear Now</button>
+            </div>
+            <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">Files stay saved locally for fast reprints, then auto-delete cleanly</div>
+          </div>
         </div>
 
         <!-- Pricing -->
@@ -1115,9 +1132,9 @@
       <div id="doc-viewer-loading" style="color:#cbd5e1;font-size:13px;font-weight:600;display:none;">Loading preview...</div>
       <img id="doc-viewer-img" style="display:none;max-width:96%;max-height:96%;object-fit:contain;border-radius:6px;transition:transform 0.15s ease;box-shadow:0 8px 30px rgba(0,0,0,0.4);" alt="Document Preview" />
       <iframe id="doc-viewer-pdf" style="display:none;width:100%;height:100%;border:none;background:#1e293b;"></iframe>
-      <div id="doc-viewer-fallback" style="display:none;text-align:center;color:#e2e8f0;padding:32px;max-width:420px;">
-        <div style="font-size:15px;font-weight:700;margin-bottom:8px;">Preview not available inline for this format</div>
-        <div style="font-size:12.5px;color:#94a3b8;margin-bottom:16px;">Open safely in your default system app or browser to view this document.</div>
+      <div id="doc-viewer-fallback" style="display:none;text-align:center;color:#e2e8f0;padding:32px;max-width:440px;">
+        <div id="doc-viewer-fallback-title" style="font-size:15px;font-weight:700;margin-bottom:8px;">Preview not available inline for this format</div>
+        <div id="doc-viewer-fallback-desc" style="font-size:12.5px;color:#94a3b8;margin-bottom:16px;">Open safely in fast PDF reader or browser to view this document without slowing down the print station.</div>
         <button type="button" onclick="openViewerFileInBrowser()" class="btn btn-primary btn-sm">Open in Browser / Default App</button>
       </div>
     </div>

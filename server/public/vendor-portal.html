@@ -955,23 +955,25 @@
 
     async function loadPortalAnalytics(period) {
       try {
-        const res = await fetch(`/api/vendor/dashboard?period=${period}`, { headers: getVendorHeaders() });
+        const apiPeriod = period === '7d' ? 'week' : (period === '30d' ? 'month' : 'today');
+        const res = await fetch(`/api/vendor/analytics?period=${apiPeriod}`, { headers: getVendorHeaders() });
         if (!res.ok) return;
         const data = await res.json();
 
-        const s = data.stats || {};
+        const s = data.summary || {};
+        const v = data.volume || {};
         const r = data.rushHours || {};
 
         document.getElementById('anTotalOrders').textContent = s.totalOrders || 0;
-        document.getElementById('anGrossRev').textContent = '₹' + (s.grossRevenueRupees || '0.00');
-        document.getElementById('anNetRev').textContent = '₹' + (s.netPayoutRupees || '0.00');
-        document.getElementById('anTotalPages').textContent = s.totalPages || 0;
+        document.getElementById('anGrossRev').textContent = '₹' + (s.grossRupees || '0.00');
+        document.getElementById('anNetRev').textContent = '₹' + (s.grossRupees || '0.00');
+        document.getElementById('anTotalPages').textContent = v.totalPages || 0;
         document.getElementById('anAvgPages').textContent = `${data.xeroxMetrics?.avgJobSizePages || '0.0'} pages / order avg`;
 
-        document.getElementById('rushHoursBadge').textContent = `Peak Rush: ${r.busiestWindow || '--'}`;
+        document.getElementById('rushHoursBadge').textContent = `Peak Rush: ${r.peakHourLabel || '--'}`;
 
         const hourlyTrack = document.getElementById('hourlyBarsTrack');
-        const hourlyData = r.hourlyData || [];
+        const hourlyData = r.hourlyTrend || [];
         if (hourlyData.length === 0) {
           hourlyTrack.innerHTML = '<div style="width:100%;text-align:center;color:var(--text-dim);line-height:140px;">No print orders in this period.</div>';
         } else {
@@ -1010,7 +1012,7 @@
               <td><strong style="color:var(--primary);">${row.orders}</strong> orders</td>
               <td><strong style="color:#8b5cf6;">${row.totalPages || 0}</strong> pages</td>
               <td>₹${row.grossRupees}</td>
-              <td style="color:var(--success);font-weight:700;">₹${row.vendorShareRupees}</td>
+              <td style="color:var(--success);font-weight:700;">₹${row.grossRupees}</td>
             </tr>
           `).join('');
         }
