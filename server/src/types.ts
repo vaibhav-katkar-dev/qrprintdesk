@@ -182,6 +182,7 @@ export interface OrderDocument {
   shopId: ObjectId;
   customerName?: string;
   customerPhone?: string;
+  customerNote?: string;
   files: Array<{
     fileKey: string;
     originalFilename: string;
@@ -190,6 +191,9 @@ export interface OrderDocument {
     checksum?: string;
     pageCount: number;
     pageRange?: string; // Optional custom pages e.g. "1-3, 5"
+    copies?: number;
+    colorMode?: 'monochrome' | 'color';
+    pagesPerSheet?: number;
   }>;
   printOptions: {
     copies: number;

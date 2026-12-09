@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import QRCode from 'qrcode';
 import { headR2Object, getLocalFilePath } from '../services/r2.js';
 import { countPdfPagesFromFile } from '../services/pdfPageCounter.js';
-import { calculateOrderPrice } from '../services/pricing.js';
+import { calculateGrossPrintPaise, calculateOrderPrice, normalizePagesPerSheet } from '../services/pricing.js';
 import { createCashfreeOrderSession, fetchCashfreeOrderStatus } from '../services/cashfree.js';
 import { createPayUCheckoutParams } from '../services/payu.js';
 import { getShopSubscription, incrementShopOrderCount } from '../services/subscription.js';
@@ -172,6 +172,7 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
       if (!file.fileKey) {
         return reply.code(400).send({ error: 'File entry missing fileKey — one or more documents failed to upload. Please retry.' });
       }
+      if (file.pagesPerSheet !== undefined) file.pagesPerSheet = normalizePagesPerSheet(file.pagesPerSheet);
       try {
         const head = await headR2Object(file.fileKey);
         if (!head.exists) {
@@ -209,18 +210,13 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
     if (hasPerFileOverrides) {
       let grossPaise = 0;
       for (const file of files) {
-        const fileColor = file.colorMode || printOptions.colorMode || 'monochrome';
-        const fileCopies = file.copies || printOptions.copies || 1;
-        const baseRate = fileColor === 'color' ? colorRate : bwRate;
-        let perPageRate = baseRate;
-        if (printOptions.duplexMode === 'duplexlong' && duplexDiscount > 0) {
-          perPageRate = Math.max(1, perPageRate - duplexDiscount);
-        }
-        const fileLayout = (file.pagesPerSheet ?? printOptions.pagesPerSheet) === 2 ? 2 : 1;
-        const effPages = fileLayout === 2
-          ? Math.max(1, Math.ceil((file.pageCount || 1) / 2))
-          : (file.pageCount || 1);
-        grossPaise += Math.round(perPageRate * effPages * Math.max(1, fileCopies));
+        grossPaise += calculateGrossPrintPaise({
+          pageCount: file.pageCount || 1,
+          copies: file.copies || printOptions.copies || 1,
+          colorMode: file.colorMode || printOptions.colorMode || 'monochrome',
+          duplexMode: printOptions.duplexMode || 'simplex',
+          pagesPerSheet: file.pagesPerSheet ?? printOptions.pagesPerSheet
+        }, safePricingConfig);
       }
       grossPaise = Math.max(100, grossPaise); // Minimum ₹1.00
       const platformFeePaise = Math.round((grossPaise * platformFeePercent) / 100);
@@ -312,18 +308,23 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
     }
 
     // 6. Save order document in MongoDB
+    const cleanNote = typeof customerNote === 'string' && customerNote.trim()
+      ? customerNote.trim().slice(0, 300)
+      : undefined;
+
     const orderDoc: OrderDocument = {
       _id: new ObjectId(),
       orderId,
       shopId: shop._id,
       customerName,
       customerPhone,
+      ...(cleanNote ? { customerNote: cleanNote } : {}),
       files,
       printOptions: {
         copies: Math.min(Math.max(1, printOptions.copies || 1), shop.printOptions?.maxCopies ?? 10),
         colorMode: printOptions.colorMode || 'monochrome',
         duplexMode: printOptions.duplexMode || 'simplex',
-        pagesPerSheet: printOptions.pagesPerSheet || 1,
+        pagesPerSheet: normalizePagesPerSheet(printOptions.pagesPerSheet),
         paperSize: printOptions.paperSize || 'A4',
         fitMode: printOptions.fitMode || 'fit',
         orientation: printOptions.orientation || 'portrait',
@@ -606,6 +607,8 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
       jobStatus: job?.status,
       jobId: job?.jobId,
       payAtCounter: (order as any).payAtCounter ?? false,
+      customerName: order.customerName || undefined,
+      customerNote: order.customerNote || undefined,
       queuePosition: queuePosition > 0 ? queuePosition : undefined,
       failureReason: job?.failureReason,
       amountPaise: order.pricing.amountPaise,

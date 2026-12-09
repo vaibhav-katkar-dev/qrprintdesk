@@ -881,7 +881,8 @@ function buildCustomerDisplay(o) {
   if (!o) return '<span style="color:var(--text-dim)">-</span>';
   const name  = o.customerName  ? `<div style="font-weight:700;color:#0f172a;">${escHtml(o.customerName)}</div>` : '<div style="font-weight:600;color:#64748b;">Walk-in</div>';
   const phone = o.customerPhone ? `<div style="font-size:11px;color:var(--text-dim);">${escHtml(o.customerPhone)}</div>` : '';
-  return name + phone;
+  const note  = o.customerNote  ? `<div style="font-size:10.5px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:4px;padding:1px 5px;margin-top:2px;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(o.customerNote)}">Note: ${escHtml(o.customerNote)}</div>` : '';
+  return name + phone + note;
 }
 
 function buildDocumentDisplay(o) {
@@ -892,13 +893,27 @@ function buildDocumentDisplay(o) {
   return `<div style="font-weight:600;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name}${extra}</div>`;
 }
 
+function normalizePagesPerSheet(value) {
+  const n = Math.floor(Number(value) || 1);
+  return n === 2 || n === 4 ? n : 1;
+}
+
+function isPdfJobFile(f) {
+  return !isImageJobFile(f) && (f?.mimeType?.includes('pdf') || /\.pdf$/i.test(f?.originalFilename || ''));
+}
+
+function isImageJobFile(f) {
+  return f?.mimeType?.includes('image') || /\.(jpe?g|png|webp|bmp|jfif)$/i.test(f?.originalFilename || '');
+}
+
 function buildOptsDisplay(o) {
   if (!o) return '-';
   const tags = [];
   if (o.colorMode)      tags.push(o.colorMode === 'color' ? ' Color' : ' B&W');
   if (o.copies > 1)     tags.push(`${o.copies}`);
   if (o.duplexMode && o.duplexMode !== 'simplex') tags.push('2-sided');
-  if (o.pagesPerSheet === 2) tags.push('2-on-1');
+  const pagesPerSheet = normalizePagesPerSheet(o.pagesPerSheet);
+  if (pagesPerSheet > 1) tags.push(pagesPerSheet === 2 ? '2-on-1' : `${pagesPerSheet}-up`);
   if (o.orientation)    tags.push(o.orientation);
   if (o.pageRange)      tags.push(` p.${o.pageRange}`);
   return `<div class="opts-pill">${tags.map(t => `<span class="opt-tag">${t}</span>`).join('')}</div>`;
@@ -966,13 +981,15 @@ window.openJobModal = async function(jobId) {
     if (!ov.colorMode) ov.colorMode = o.colorMode || 'monochrome';
     if (ov.stampPaperMode === undefined) ov.stampPaperMode = Boolean(o.stampPaperMode);
     if (!ov.duplexMode) ov.duplexMode = o.duplexMode || 'simplex';
-    if (ov.pagesPerSheet === undefined) ov.pagesPerSheet = o.pagesPerSheet || 1;
+    if (!ov.orientation) ov.orientation = o.orientation || 'portrait';
+    if (ov.pagesPerSheet === undefined) ov.pagesPerSheet = normalizePagesPerSheet(o.pagesPerSheet || 1);
     if (ov.globalCopies === undefined) ov.globalCopies = o.copies || 1;
 
     const activeColor   = ov.colorMode;
     const activeStamp   = ov.stampPaperMode;
     const activeDuplex  = ov.duplexMode;
-    const activeLayout  = ov.pagesPerSheet;
+    const activeLayout  = normalizePagesPerSheet(ov.pagesPerSheet);
+    const activeOrientation = ov.orientation === 'landscape' ? 'landscape' : 'portrait';
     const activePrinter = ov.printerName;
     const activePaper   = ov.paperSize;
     const activeFit     = ov.fitMode;
@@ -986,8 +1003,10 @@ window.openJobModal = async function(jobId) {
           colorMode: f.colorMode || activeColor || 'monochrome',
           copies: f.copies || o.copies || 1,
           pageRange: f.pageRange || '',
-          pagesPerSheet: f.pagesPerSheet || 1
+          pagesPerSheet: activeLayout > 1 ? activeLayout : normalizePagesPerSheet(f.pagesPerSheet || 1)
         };
+      } else if (activeLayout > 1) {
+        window.fileOverrides[jobId][idx].pagesPerSheet = activeLayout;
       }
     });
     window.vendorMergeOpts = window.vendorMergeOpts || {};
@@ -1032,6 +1051,7 @@ window.openJobModal = async function(jobId) {
               <div class="job-detail-value" style="font-family:monospace;font-size:11px;">#${escHtml((job.jobId || '').substring(0, 8))} · ${files.length}f</div>
             </div>
           </div>
+          ${o.customerNote ? `<div style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:11.5px;padding:6px 10px;border-radius:8px;line-height:1.35;"><strong>Customer Note:</strong> ${escHtml(o.customerNote)}</div>` : ''}
           ${job.failureReason ? `<div style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:11px;padding:5px 8px;border-radius:7px;">${escHtml(job.failureReason)}</div>` : ''}
 
           <!-- Full Printer & Print Settings Card -->
@@ -1054,6 +1074,13 @@ window.openJobModal = async function(jobId) {
                 </select>
               </div>
               <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Orientation</div>
+                <select id="override-orientation-${jobId}" onchange="setJobOrientation('${jobId}', this.value)" style="width:100%;font-size:11px;font-weight:700;border:none;background:transparent;outline:none;cursor:pointer;">
+                  <option value="portrait" ${activeOrientation === 'portrait' ? 'selected' : ''}>Portrait</option>
+                  <option value="landscape" ${activeOrientation === 'landscape' ? 'selected' : ''}>Landscape</option>
+                </select>
+              </div>
+              <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
                 <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Fit / Scale</div>
                 <select id="override-fit-${jobId}" onchange="setJobFitMode('${jobId}', this.value)" style="width:100%;font-size:11px;font-weight:700;border:none;background:transparent;outline:none;cursor:pointer;">
                   <option value="fit" ${activeFit === 'fit' ? 'selected' : ''}>Fit Page</option>
@@ -1068,10 +1095,12 @@ window.openJobModal = async function(jobId) {
                 </button>
               </div>
               <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
-                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Page Layout</div>
-                <button type="button" id="override-layout-${jobId}" class="btn btn-xs ${activeLayout === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleJobLayout('${jobId}')" style="width:100%;font-size:10.5px;">
-                  ${activeLayout === 2 ? '2 on 1 (Eco)' : '1 Per Sheet'}
-                </button>
+                <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Pages / Sheet</div>
+                <select id="override-layout-${jobId}" onchange="setJobPagesPerSheet('${jobId}', this.value)" style="width:100%;font-size:11px;font-weight:700;border:none;background:transparent;outline:none;cursor:pointer;">
+                  <option value="1" ${activeLayout === 1 ? 'selected' : ''}>1 Page</option>
+                  <option value="2" ${activeLayout === 2 ? 'selected' : ''}>2 Pages</option>
+                  <option value="4" ${activeLayout === 4 ? 'selected' : ''}>4 Pages</option>
+                </select>
               </div>
               <div style="background:#ffffff;padding:5px 7px;border-radius:7px;border:1px solid var(--border);">
                 <div style="font-size:9.5px;font-weight:700;color:var(--text-muted);margin-bottom:3px;">Stamp Margin</div>
@@ -1150,15 +1179,18 @@ window.openJobModal = async function(jobId) {
         <div style="overflow-y:auto;padding-left:16px;border-left:1px solid #e2e8f0;padding-right:6px;display:flex;flex-direction:column;min-height:0;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;position:sticky;top:0;background:#ffffff;padding-bottom:6px;z-index:2;border-bottom:1px solid #f1f5f9;">
             <div class="job-detail-label" style="margin:0;">Documents (${files.length})</div>
-            <span style="font-size:11px;color:var(--text-dim);">View instantly or override per-file color, copies &amp; pages</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-size:11px;color:var(--text-dim);">Click any file to preview</span>
+              <button type="button" class="btn btn-secondary btn-xs" onclick="openJobReview('${jobId}')">Review All</button>
+            </div>
           </div>
           <div class="files-list" style="margin-top:2px;">
             ${files.map((f, idx) => {
               const dl = downloadUrls[idx] || downloadUrls.find(d => d.originalFilename === f.originalFilename) || {};
               const fileUrl = dl.downloadUrl || '';
               const fo = window.fileOverrides[jobId][idx];
-              const isImg = f.mimeType?.includes('image') || /\.(jpe?g|png|webp|bmp|jfif)$/i.test(f.originalFilename || '');
-              const isPdf = !isImg && (f.mimeType?.includes('pdf') || /\.pdf$/i.test(f.originalFilename || ''));
+              const isImg = isImageJobFile(f);
+              const isPdf = isPdfJobFile(f);
               const pageTotal = f.pageCount || 1;
               const docIcon = isImg
                 ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`
@@ -1199,9 +1231,11 @@ window.openJobModal = async function(jobId) {
                       <button type="button" class="btn btn-secondary btn-xs" style="padding:1px 7px;" onclick="adjustFileOverrideCopies('${jobId}', ${idx}, 1)">+</button>
                     </div>
                     ${isPdf && pageTotal > 1 ? `
-                    <button type="button" id="file-2on1-${jobId}-${idx}" class="btn btn-xs ${Number(fo.pagesPerSheet) === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="toggleFileOverride2on1('${jobId}', ${idx})">
-                      ${Number(fo.pagesPerSheet) === 2 ? '2 Pages/Sheet' : '1 Page/Sheet'}
-                    </button>` : ''}
+                    <select id="file-pages-${jobId}-${idx}" data-file-idx="${idx}" onchange="setFileOverridePagesPerSheet('${jobId}', ${idx}, this.value)" class="form-select" style="width:104px;font-size:11px;padding:3px 6px;" ${activeLayout > 1 ? 'disabled title="Job Pages / Sheet is active"' : ''}>
+                      <option value="1" ${normalizePagesPerSheet(fo.pagesPerSheet) === 1 ? 'selected' : ''}>1 / sheet</option>
+                      <option value="2" ${normalizePagesPerSheet(fo.pagesPerSheet) === 2 ? 'selected' : ''}>2 / sheet</option>
+                      <option value="4" ${normalizePagesPerSheet(fo.pagesPerSheet) === 4 ? 'selected' : ''}>4 / sheet</option>
+                    </select>` : ''}
                   </div>
                   ${isPdf && pageTotal > 1 ? `
                   <div style="display:flex;align-items:center;gap:6px;">
@@ -1254,7 +1288,7 @@ window.openJobModal = async function(jobId) {
 };
 
 // Lightweight Built-In Document Viewer State & Functions
-let _viewerState = { jobId: null, index: 0, fileUrl: '', localFileUrl: '', targetPath: '', filename: '', ext: '', zoom: 1, rotation: 0 };
+let _viewerState = { jobId: null, index: 0, fileUrl: '', localFileUrl: '', targetPath: '', filename: '', ext: '', zoom: 1, rotation: 0, reviewFiles: null };
 
 async function _precacheJobFiles(jobId, files, downloadUrls) {
   if (!window.electronAPI?.cacheJobFile) return;
@@ -1275,6 +1309,12 @@ async function _precacheJobFiles(jobId, files, downloadUrls) {
           if (thumbEl) {
             thumbEl.innerHTML = `<img src="${res.localFileUrl}" style="width:100%;height:100%;object-fit:cover;" alt="preview" />`;
           }
+        } else if ((res.ext || '').toLowerCase() === '.pdf') {
+          const thumbEl = document.getElementById(`job-file-thumb-${jobId}-${idx}`);
+          const pageLabel = f.pageCount > 1 ? `<div style="font-size:8.5px;font-weight:800;color:#7f1d1d;margin-top:2px;">${f.pageCount}p</div>` : '';
+          if (thumbEl) {
+            thumbEl.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;background:#fef2f2;color:#b91c1c;font-size:10px;font-weight:800;">PDF${pageLabel}</div>`;
+          }
         }
       }
     }).catch(() => {});
@@ -1283,9 +1323,42 @@ async function _precacheJobFiles(jobId, files, downloadUrls) {
 
 function _applyViewerTransform() {
   const img = document.getElementById('doc-viewer-img');
+  const pdf = document.getElementById('doc-viewer-pdf');
   const lbl = document.getElementById('doc-viewer-zoom-label');
-  if (img) img.style.transform = `scale(${_viewerState.zoom}) rotate(${_viewerState.rotation}deg)`;
-  if (lbl) lbl.innerText = `${Math.round(_viewerState.zoom * 100)}%`;
+  const posEl = document.getElementById('doc-viewer-file-pos');
+  const prevBtn = document.getElementById('doc-viewer-prev-btn');
+  const nextBtn = document.getElementById('doc-viewer-next-btn');
+  const rotateBtn = document.getElementById('doc-viewer-rotate-btn');
+  const zoom = Number(_viewerState.zoom) || 1;
+
+  if (img && img.style.display !== 'none') {
+    img.style.transform = `scale(${zoom}) rotate(${_viewerState.rotation}deg)`;
+  } else if (img) {
+    img.style.transform = '';
+  }
+
+  if (pdf && pdf.style.display !== 'none') {
+    pdf.style.zoom = String(zoom);
+    pdf.style.transform = '';
+  } else if (pdf) {
+    pdf.style.zoom = '';
+    pdf.style.transform = '';
+  }
+
+  if (lbl) lbl.innerText = `${Math.round(zoom * 100)}%`;
+
+  const reviewFiles = Array.isArray(_viewerState.reviewFiles) ? _viewerState.reviewFiles : [];
+  if (posEl) {
+    if (reviewFiles.length > 1) {
+      const pos = reviewFiles.findIndex(f => Number(f.index) === Number(_viewerState.index));
+      posEl.innerText = `File ${Math.max(0, pos) + 1} of ${reviewFiles.length}`;
+    } else {
+      posEl.innerText = '';
+    }
+  }
+  if (prevBtn) prevBtn.disabled = reviewFiles.length < 2;
+  if (nextBtn) nextBtn.disabled = reviewFiles.length < 2;
+  if (rotateBtn) rotateBtn.style.display = (img && img.style.display !== 'none') ? '' : 'none';
 }
 
 window.adjustViewerZoom = function(delta) {
@@ -1304,14 +1377,46 @@ window.resetViewerTransform = function() {
   _applyViewerTransform();
 };
 
+window.stepViewerFile = async function(delta) {
+  const reviewFiles = Array.isArray(_viewerState.reviewFiles) ? _viewerState.reviewFiles : [];
+  if (reviewFiles.length < 2 || !_viewerState.jobId) return;
+  const pos = reviewFiles.findIndex(f => Number(f.index) === Number(_viewerState.index));
+  const nextPos = (Math.max(0, pos) + delta + reviewFiles.length) % reviewFiles.length;
+  const next = reviewFiles[nextPos];
+  if (!next) return;
+  await window.previewSpecificFile(encodeURIComponent(next.url || ''), next.filename, _viewerState.jobId, next.index, reviewFiles);
+};
+
+window.openJobReview = async function(jobId) {
+  try {
+    const meta = await _getJobDownloadMeta(jobId);
+    const files = meta?.files || [];
+    if (!files.length) {
+      showToast('No files available to review for this job', 'error');
+      return;
+    }
+    const reviewFiles = files.map((f, i) => ({
+      url: f.downloadUrl || '',
+      filename: f.originalFilename || `Document ${i + 1}`,
+      index: Number.isInteger(f.index) ? f.index : i
+    }));
+    const first = reviewFiles[0];
+    await window.previewSpecificFile(encodeURIComponent(first.url), first.filename, jobId, first.index, reviewFiles);
+  } catch (err) {
+    showToast(`Review failed: ${err.message}`, 'error');
+  }
+};
+
 window.closeDocViewer = function() {
   document.getElementById('doc-viewer-modal').classList.remove('active');
   const pdfEl = document.getElementById('doc-viewer-pdf');
   const imgEl = document.getElementById('doc-viewer-img');
   const fbTitle = document.getElementById('doc-viewer-fallback-title');
   const fbDesc = document.getElementById('doc-viewer-fallback-desc');
-  if (pdfEl) { pdfEl.src = 'about:blank'; pdfEl.style.display = 'none'; }
-  if (imgEl) { imgEl.src = ''; imgEl.style.display = 'none'; }
+  if (pdfEl) { pdfEl.src = 'about:blank'; pdfEl.style.display = 'none'; pdfEl.style.zoom = ''; pdfEl.style.transform = ''; }
+  if (imgEl) { imgEl.src = ''; imgEl.style.display = 'none'; imgEl.style.transform = ''; }
+  _viewerState.reviewFiles = null;
+  _applyViewerTransform();
   if (fbTitle) fbTitle.innerText = 'Preview not available inline for this format';
   if (fbDesc) fbDesc.innerText = 'Open safely in fast PDF reader or browser to view this document without slowing down the print station.';
 };
@@ -1356,7 +1461,7 @@ window.printCurrentViewerFile = async function() {
 
 const LARGE_PDF_INLINE_LIMIT_BYTES = 10 * 1024 * 1024; // >10 MB PDFs open via SumatraPDF to prevent renderer lag/crash
 
-window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) {
+window.previewSpecificFile = async function(encodedUrl, filename, jobId, index, reviewFiles = null) {
   let fileUrl = decodeURIComponent(encodedUrl || '');
   const safeIndex = index ?? 0;
 
@@ -1371,13 +1476,24 @@ window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) 
   const fbDescEl = document.getElementById('doc-viewer-fallback-desc');
   const toolbarEl = document.getElementById('doc-viewer-img-toolbar');
 
-  _viewerState = { jobId, index: safeIndex, fileUrl, localFileUrl: '', targetPath: '', filename: filename || 'Document', ext: '', zoom: 1, rotation: 0 };
+  _viewerState = {
+    jobId,
+    index: safeIndex,
+    fileUrl,
+    localFileUrl: '',
+    targetPath: '',
+    filename: filename || 'Document',
+    ext: '',
+    zoom: 1,
+    rotation: 0,
+    reviewFiles: Array.isArray(reviewFiles) ? reviewFiles : null
+  };
   _applyViewerTransform();
 
   if (titleEl) titleEl.innerText = filename || 'Document Preview';
   if (loadingEl) loadingEl.style.display = 'block';
-  if (imgEl) { imgEl.style.display = 'none'; imgEl.src = ''; }
-  if (pdfEl) { pdfEl.style.display = 'none'; pdfEl.src = 'about:blank'; }
+  if (imgEl) { imgEl.style.display = 'none'; imgEl.src = ''; imgEl.style.transform = ''; }
+  if (pdfEl) { pdfEl.style.display = 'none'; pdfEl.src = 'about:blank'; pdfEl.style.zoom = ''; pdfEl.style.transform = ''; }
   if (fallbackEl) fallbackEl.style.display = 'none';
   if (toolbarEl) toolbarEl.style.display = 'none';
   modal.classList.add('active');
@@ -1413,6 +1529,7 @@ window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) 
       imgEl.src = res.localFileUrl;
       imgEl.style.display = 'block';
       toolbarEl.style.display = 'flex';
+      _applyViewerTransform();
     } else if (ext === '.pdf') {
       if (fileSize > LARGE_PDF_INLINE_LIMIT_BYTES) {
         // Large PDF (>10 MB): open safely in lightweight SumatraPDF so Electron never freezes or crashes
@@ -1423,6 +1540,10 @@ window.previewSpecificFile = async function(encodedUrl, filename, jobId, index) 
       } else {
         pdfEl.src = `${res.localFileUrl}#toolbar=1&navpanes=0&view=FitH`;
         pdfEl.style.display = 'block';
+        pdfEl.style.width = '100%';
+        pdfEl.style.height = '100%';
+        toolbarEl.style.display = 'flex';
+        _applyViewerTransform();
       }
     } else {
       if (fbTitleEl) fbTitleEl.innerText = 'Preview not available inline for this format';
@@ -1650,20 +1771,37 @@ window.toggleJobDuplex = function(jobId) {
   }
 };
 
-window.toggleJobLayout = function(jobId) {
+window.setJobOrientation = function(jobId, orientation) {
   window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
-  let cur = window.jobOverrides[jobId].pagesPerSheet;
-  if (!cur) {
-    const btn = document.getElementById(`override-layout-${jobId}`);
-    cur = btn && btn.innerText.includes('2') ? 2 : 1;
-  }
-  const next = Number(cur) === 2 ? 1 : 2;
+  window.jobOverrides[jobId].orientation = orientation === 'landscape' ? 'landscape' : 'portrait';
+};
+
+window.setJobPagesPerSheet = function(jobId, value) {
+  const next = normalizePagesPerSheet(value);
+  window.jobOverrides[jobId] = window.jobOverrides[jobId] || {};
   window.jobOverrides[jobId].pagesPerSheet = next;
-  const btn = document.getElementById(`override-layout-${jobId}`);
-  if (btn) {
-    btn.className = `btn btn-xs ${next === 2 ? 'btn-primary' : 'btn-secondary'}`;
-    btn.innerText = next === 2 ? '2 on 1' : '1 Per Sheet';
-  }
+
+  const jobSel = document.getElementById(`override-layout-${jobId}`);
+  if (jobSel) jobSel.value = String(next);
+
+  window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
+  const job = allFetchedJobs.find(j => j.jobId === jobId);
+  const orderFiles = job?.order?.files || [];
+  document.querySelectorAll(`#job-modal-content select[id^="file-pages-${jobId}-"]`).forEach(sel => {
+    const idx = Number(sel.dataset.fileIdx);
+    if (!Number.isInteger(idx)) return;
+    const fileLayout = next > 1 ? next : normalizePagesPerSheet(orderFiles[idx]?.pagesPerSheet || 1);
+    window.fileOverrides[jobId][idx] = window.fileOverrides[jobId][idx] || {};
+    window.fileOverrides[jobId][idx].pagesPerSheet = fileLayout;
+    sel.value = String(fileLayout);
+    sel.disabled = next > 1;
+    sel.title = next > 1 ? 'Job Pages / Sheet is active' : '';
+  });
+};
+
+window.toggleJobLayout = function(jobId) {
+  const cur = normalizePagesPerSheet((window.jobOverrides[jobId] || {}).pagesPerSheet);
+  window.setJobPagesPerSheet(jobId, cur > 1 ? 1 : 2);
 };
 
 window.toggleJobStamp = function(jobId) {
@@ -1713,17 +1851,18 @@ window.adjustFileOverrideCopies = function(jobId, idx, delta) {
   if (el) el.innerText = `${next} ${next === 1 ? 'copy' : 'copies'}`;
 };
 
-window.toggleFileOverride2on1 = function(jobId, idx) {
+window.setFileOverridePagesPerSheet = function(jobId, idx, value) {
   window.fileOverrides[jobId] = window.fileOverrides[jobId] || {};
   window.fileOverrides[jobId][idx] = window.fileOverrides[jobId][idx] || {};
-  const cur = Number(window.fileOverrides[jobId][idx].pagesPerSheet) === 2 ? 2 : 1;
-  const next = cur === 2 ? 1 : 2;
+  const next = normalizePagesPerSheet(value);
   window.fileOverrides[jobId][idx].pagesPerSheet = next;
-  const btn = document.getElementById(`file-2on1-${jobId}-${idx}`);
-  if (btn) {
-    btn.className = `btn btn-xs ${next === 2 ? 'btn-primary' : 'btn-secondary'}`;
-    btn.innerText = next === 2 ? '2 Pages/Sheet' : '1 Page/Sheet';
-  }
+  const sel = document.getElementById(`file-pages-${jobId}-${idx}`);
+  if (sel) sel.value = String(next);
+};
+
+window.toggleFileOverride2on1 = function(jobId, idx) {
+  const cur = normalizePagesPerSheet(((window.fileOverrides[jobId] || {})[idx] || {}).pagesPerSheet);
+  window.setFileOverridePagesPerSheet(jobId, idx, cur > 1 ? 1 : 2);
 };
 
 window.setFileOverrideRange = function(jobId, idx, val) {
@@ -1822,16 +1961,20 @@ window.runVendorMergeAction = async function(jobId, action) {
           filename: `Merged_${selectedFiles.length}_Docs_2on1.pdf`,
           ext: '.pdf',
           zoom: 1,
-          rotation: 0
+          rotation: 0,
+          reviewFiles: null
         };
         document.getElementById('doc-viewer-title').innerText = _viewerState.filename;
         document.getElementById('doc-viewer-loading').style.display = 'none';
         document.getElementById('doc-viewer-img').style.display = 'none';
-        document.getElementById('doc-viewer-img-toolbar').style.display = 'none';
         document.getElementById('doc-viewer-fallback').style.display = 'none';
         const pdfEl = document.getElementById('doc-viewer-pdf');
         pdfEl.src = r.localFileUrl + '#toolbar=1&navpanes=0';
         pdfEl.style.display = 'block';
+        pdfEl.style.zoom = '';
+        pdfEl.style.transform = '';
+        document.getElementById('doc-viewer-img-toolbar').style.display = 'flex';
+        _applyViewerTransform();
         document.getElementById('doc-viewer-modal').classList.add('active');
       } else {
         showToast(`Merge preview failed: ${r?.error || 'error'}`, 'error');
@@ -1875,7 +2018,7 @@ function _applyFileOverrides(jobId, files) {
       pageRange: ov.pageRange !== undefined ? ov.pageRange : f.pageRange,
       copies: ov.copies !== undefined ? ov.copies : f.copies,
       colorMode: ov.colorMode !== undefined ? ov.colorMode : f.colorMode,
-      pagesPerSheet: ov.pagesPerSheet !== undefined ? ov.pagesPerSheet : f.pagesPerSheet
+      pagesPerSheet: normalizePagesPerSheet(ov.pagesPerSheet !== undefined ? ov.pagesPerSheet : f.pagesPerSheet)
     };
   });
 }
@@ -1986,14 +2129,7 @@ window.completeJobRow = async function(jobId) {
 
 window.previewJobRow = async function(jobId) {
   try {
-    // Uses cached presigned URL — opens instant in-built document viewer
-    const meta = await _getJobDownloadMeta(jobId);
-    if (meta.files && meta.files[0]) {
-      const f = meta.files[0];
-      await window.previewSpecificFile(encodeURIComponent(f.downloadUrl), f.originalFilename || 'document', jobId, 0);
-    } else {
-      showToast('No files attached to this job', 'error');
-    }
+    await window.openJobReview(jobId);
   } catch (err) {
     showToast(`Preview error: ${err.message}`, 'error');
   }

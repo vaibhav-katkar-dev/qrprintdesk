@@ -205,7 +205,8 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
               pageCount: f.pageCount
             })),
             customerName: order.customerName || null,
-            customerPhone: order.customerPhone || null
+            customerPhone: order.customerPhone || null,
+            customerNote: order.customerNote || null
           } : null
         };
       });
@@ -347,6 +348,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
         status: job.status,
         printOptions: order.printOptions,
         customerName: order.customerName || null,
+        customerNote: order.customerNote || null,
         files: order.files.map(f => ({
           originalFilename: f.originalFilename,
           fileSize: f.fileSize,

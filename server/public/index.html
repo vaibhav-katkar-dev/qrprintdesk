@@ -1691,49 +1691,32 @@
                   </div>
                 </div>
 
-                <!-- Single Multi-Page PDF: Page Range & Optional 2-Pages-per-Sheet -->
+                <!-- Single Multi-Page PDF: Custom Page Range -->
                 <template x-if="fileList.length === 1 && fileList[0].docType === 'pdf' && fileList[0].pageCount > 1">
-                  <div style="display:flex;flex-direction:column;gap:12px;">
-                    <div class="field-row">
-                      <div class="field-label">Pages to Print (Total: <span x-text="fileList[0].pageCount"></span>)</div>
-                      <div class="segmented-tabs">
-                        <button type="button" class="segmented-tab" :class="{ 'active': !fileList[0].showCustomRange && !fileList[0].pageRange }" @click="fileList[0].pageRange = ''; recalculateDocPages(fileList[0]); fileList[0].showCustomRange = false;">
-                          <span>All Pages (<span x-text="fileList[0].pageCount"></span>)</span>
-                        </button>
-                        <button type="button" class="segmented-tab" :class="{ 'active': fileList[0].showCustomRange || !!fileList[0].pageRange }" @click="fileList[0].showCustomRange = true;">
-                          <span x-text="fileList[0].pageRange ? `Pages: ${fileList[0].pageRange}` : 'Custom Range'"></span>
-                        </button>
-                      </div>
-                      <div x-show="fileList[0].showCustomRange || !!fileList[0].pageRange" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
-                        <input type="text" x-model="fileList[0].pageRange" @input="recalculateDocPages(fileList[0])" placeholder="e.g. 1-3, 5, 8" class="modern-input" style="font-size:13px;padding:8px 10px;" />
-                        <div style="font-size:11px;color:var(--text-tertiary);">
-                          Printing <strong style="color:var(--text-primary);" x-text="fileList[0].activePages || fileList[0].pageCount"></strong> page(s)
-                        </div>
-                      </div>
+                  <div class="field-row">
+                    <div class="field-label">Pages to Print (Total: <span x-text="fileList[0].pageCount"></span>)</div>
+                    <div class="segmented-tabs">
+                      <button type="button" class="segmented-tab" :class="{ 'active': !fileList[0].showCustomRange && !fileList[0].pageRange }" @click="fileList[0].pageRange = ''; recalculateDocPages(fileList[0]); fileList[0].showCustomRange = false;">
+                        <span>All Pages (<span x-text="fileList[0].pageCount"></span>)</span>
+                      </button>
+                      <button type="button" class="segmented-tab" :class="{ 'active': fileList[0].showCustomRange || !!fileList[0].pageRange }" @click="fileList[0].showCustomRange = true;">
+                        <span x-text="fileList[0].pageRange ? `Pages: ${fileList[0].pageRange}` : 'Custom Range'"></span>
+                      </button>
                     </div>
-
-                    <div class="field-row" x-show="shopInfo.printOptions?.allow2on1 !== false && (fileList[0].activePages || fileList[0].pageCount) >= 2">
-                      <div class="field-label">PDF Pages per Sheet</div>
-                      <div class="segmented-tabs">
-                        <button type="button" class="segmented-tab" :class="{ 'active': (fileList[0].pagesPerSheet || 1) === 1 }" @click="setDocPagesPerSheet(fileList[0], 1)">
-                          <span>1 Full Page / Sheet</span>
-                        </button>
-                        <button type="button" class="segmented-tab" :class="{ 'active': (fileList[0].pagesPerSheet || 1) === 2 }" @click="setDocPagesPerSheet(fileList[0], 2)">
-                          <span>2 Pages on 1 Sheet</span>
-                        </button>
-                      </div>
-                      <div class="direction-hint" x-show="(fileList[0].pagesPerSheet || 1) === 2">
-                        Combines pairs of pages from this PDF onto 1 sheet (ideal for notes &amp; study material; text prints slightly smaller).
+                    <div x-show="fileList[0].showCustomRange || !!fileList[0].pageRange" style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
+                      <input type="text" x-model="fileList[0].pageRange" @input="recalculateDocPages(fileList[0])" placeholder="e.g. 1-3, 5, 8" class="modern-input" style="font-size:13px;padding:8px 10px;" />
+                      <div style="font-size:11px;color:var(--text-tertiary);">
+                        Printing <strong style="color:var(--text-primary);" x-text="fileList[0].activePages || fileList[0].pageCount"></strong> page(s)
                       </div>
                     </div>
                   </div>
                 </template>
               </div>
 
-              <!-- Print on Both Sides (Only shown when 2+ total pages exist) -->
-              <template x-if="canUseMultiPageLayout && !mergeSelectMode">
+              <!-- Print on Both Sides & PDF Pages per Sheet (Works together cleanly for 2+ pages) -->
+              <template x-if="(canUseMultiPageLayout || hasAnyMultiPagePdf) && !mergeSelectMode">
                 <div style="display:flex;flex-direction:column;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);">
-                  <div class="field-row" x-show="shopInfo.printOptions?.allowSimplex !== false || shopInfo.printOptions?.allowDuplexLong">
+                  <div class="field-row" x-show="canUseMultiPageLayout && (shopInfo.printOptions?.allowSimplex !== false || shopInfo.printOptions?.allowDuplexLong)">
                     <div class="field-label">Print on Both Sides?</div>
                     <div class="segmented-tabs">
                       <button type="button" class="segmented-tab" :class="{ 'active': duplexMode === 'simplex' }" @click="duplexMode = 'simplex'">
@@ -1747,13 +1730,30 @@
                       </button>
                     </div>
                     <div class="direction-hint" x-show="duplexMode === 'duplexlong'">
-                      Prints <strong>front &amp; back</strong> on the same sheet. Keep <strong>Single Side</strong> for forms, certificates, or separate photos.
+                      Prints <strong>front &amp; back</strong> on the same sheet. Can also be combined with 2 Pages / Sheet for PDFs below.
                     </div>
+                  </div>
+
+                  <!-- PDF Pages per Sheet (Visible whenever at least one multi-page PDF is present & !bulkCustomizeMode) -->
+                  <div class="field-row" x-show="hasAnyMultiPagePdf && !bulkCustomizeMode && shopInfo.printOptions?.allow2on1 !== false">
+                    <div class="field-label">PDF Pages per Sheet</div>
+                    <div class="segmented-tabs">
+                      <button type="button" class="segmented-tab" :class="{ 'active': globalPdfPagesPerSheet === 1 }" @click="setGlobalPdfPagesPerSheet(1)">
+                        <span>1 Page / Sheet</span>
+                      </button>
+                      <button type="button" class="segmented-tab" :class="{ 'active': globalPdfPagesPerSheet === 2 }" @click="setGlobalPdfPagesPerSheet(2)">
+                        <span>2 Pages / Sheet</span>
+                      </button>
+                    </div>
+                    <div class="direction-hint" x-show="globalPdfPagesPerSheet === 2">
+                      Fits 2 PDF pages side-by-side per printed side. Works with <strong>Single Side</strong> (2 pages/sheet) or <strong>Both Sides</strong> (4 pages/sheet).
+                    </div>
+                    <div class="direction-hint">Pricing stays per PDF page; Pages per Sheet only changes paper layout.</div>
                   </div>
 
                   <div class="result-preview-chip">
                     <span>Expected Paper Output</span>
-                    <span x-text="`${totalActivePages} pg → ${totalSheets} A4 ${totalSheets === 1 ? 'sheet' : 'sheets'}`"></span>
+                    <span x-text="expectedOutputLabel"></span>
                   </div>
                 </div>
               </template>
@@ -1779,6 +1779,13 @@
                 </div>
                 <input type="text" x-model="customerName" @input="saveCustomerName(customerName)" placeholder="Enter your name" class="modern-input" />
                 <div style="font-size:11px;color:var(--text-tertiary);margin-top:5px;" x-text="shopInfo.requireCustomerName ? 'Required by this store to identify your prints.' : 'Optional - helps the counter call your name faster.'"></div>
+              </div>
+              <div class="field-row" style="margin-top:12px;">
+                <div class="field-label">
+                  <span>Special Instructions (Optional)</span>
+                </div>
+                <textarea x-model="customerNote" @input="saveDraftSession()" maxlength="250" rows="2" placeholder="e.g. Spiral bind, urgent print, print cover page thick..." class="modern-input" style="resize:vertical;min-height:54px;line-height:1.4;"></textarea>
+                <div style="font-size:11px;color:var(--text-tertiary);margin-top:4px;">Shown directly to the shopkeeper with your order.</div>
               </div>
             </section>
 
@@ -2073,21 +2080,19 @@
             </div>
           </div>
 
-          <!-- Invoice Download & Print More Actions (shown after print completes or is submitted) -->
-          <div x-show="isPrintingOrDone" style="display:flex;gap:10px;margin-top:20px;align-items:stretch;">
-            <button type="button" class="primary-submit-btn" style="flex:1;justify-content:center;background:#059669;border-color:#059669;padding:12px 14px;" @click="downloadReceipt()">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span>Download Receipt</span>
+          <!-- Receipt feedback & Invoice Download / Print More Actions (Always accessible after order creation) -->
+          <div x-show="receiptStatusMsg" style="margin-top:14px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12px;font-weight:600;padding:8px 12px;border-radius:8px;text-align:center;" x-text="receiptStatusMsg"></div>
+          <div style="display:flex;gap:10px;margin-top:16px;align-items:stretch;">
+            <button type="button" class="primary-submit-btn" style="flex:1;justify-content:center;background:#059669;border-color:#059669;padding:12px 14px;" :disabled="receiptSaving" @click="downloadReceipt()">
+              <span class="spinner-ring" x-show="receiptSaving"></span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" x-show="!receiptSaving"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span x-text="receiptSaving ? 'Saving PDF...' : 'Download Receipt'"></span>
             </button>
             <button type="button" class="primary-submit-btn" style="flex:1;justify-content:center;padding:12px 14px;" @click="resetToUpload">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               <span>Print More</span>
             </button>
           </div>
-          <button type="button" class="primary-submit-btn" x-show="!isPrintingOrDone" style="width:100%;justify-content:center;margin-top:20px;padding:12px 14px;" @click="resetToUpload">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            <span>Print More Documents</span>
-          </button>
         </div>
 
       </div>
@@ -2126,6 +2131,7 @@
         customPageRange: '',
         showRangeInput: false,
         customerName: '',
+        customerNote: '',
         colorMode: 'monochrome',
         duplexMode: 'simplex',
         pagesPerSheet: 1,
@@ -2134,6 +2140,8 @@
         detectedGrayscaleDoc: false,
         loading: false,
         loadingText: '',
+        receiptSaving: false,
+        receiptStatusMsg: '',
         errorMessage: '',
         orderId: '',
         orderCode: '#1001',
@@ -2231,9 +2239,17 @@
             }
           } catch (_) {}
 
-          // Expose Android bridge hooks for incoming Share-to-Print documents
+          // Expose Android bridge hooks for incoming Share-to-Print documents & receipt callbacks
           window.__qrdApp = this;
           window.__androidReceiveSharedFiles = (payload) => this.handleAndroidSharedFiles(payload);
+          window.__onAndroidReceiptResult = (ok, msg) => {
+            this.receiptSaving = false;
+            if (ok) {
+              this.receiptStatusMsg = msg || 'Receipt PDF saved to Downloads!';
+            } else {
+              this.errorMessage = msg || 'Could not save PDF receipt.';
+            }
+          };
           try {
             if (window.AndroidPrintBridge) {
               if (typeof window.AndroidPrintBridge.popNextPendingFileJson === 'function') {
@@ -2291,6 +2307,37 @@
 
         get hasPerFile2on1() {
           return this.fileList.some(f => Number(f.pagesPerSheet) === 2);
+        },
+
+        get hasAnyMultiPagePdf() {
+          return this.fileList.some(f => f.docType === 'pdf' && (f.activePages || f.pageCount || 1) >= 2);
+        },
+
+        get globalPdfPagesPerSheet() {
+          const multiPdfs = this.fileList.filter(f => f.docType === 'pdf' && (f.activePages || f.pageCount || 1) >= 2);
+          if (!multiPdfs.length) return 1;
+          return multiPdfs.every(f => Number(f.pagesPerSheet) === 2) ? 2 : 1;
+        },
+
+        get expectedOutputLabel() {
+          const sheets = this.totalSheets;
+          const unit = sheets === 1 ? 'sheet' : 'sheets';
+          const parts = [];
+          if (this.hasPerFile2on1) parts.push('2/side');
+          if (this.effectiveDuplexMode === 'duplexlong') parts.push('Both Sides');
+          const tag = parts.length ? ` (${parts.join(' · ')})` : '';
+          return `${this.totalActivePages} pg → ${sheets} A4 ${unit}${tag}`;
+        },
+
+        setGlobalPdfPagesPerSheet(count) {
+          const val = Number(count) === 2 ? 2 : 1;
+          this.fileList.forEach(f => {
+            if (f.docType === 'pdf' && (f.activePages || f.pageCount || 1) >= 2) {
+              f.pagesPerSheet = val;
+            }
+          });
+          this.updatePageCounts();
+          this.persistDraftSession();
         },
 
         get effectivePagesPerSheet() {
@@ -2359,6 +2406,12 @@
           this.setDocPagesPerSheet(f, Number(f.pagesPerSheet) === 2 ? 1 : 2);
         },
 
+        laidOutPagesForFile(f) {
+          const pages = Math.max(1, f.activePages || f.pageCount || 1);
+          const layout = Number(f.pagesPerSheet) === 2 ? 2 : 1;
+          return Math.max(1, Math.ceil(pages / layout));
+        },
+
         get totalSheets() {
           const effDuplex = this.effectiveDuplexMode;
           if (!this.fileList.length) {
@@ -2368,9 +2421,7 @@
           // Count total physical page items across uploaded files honoring per-file 2-on-1 & copies
           let totalLaidOutPages = 0;
           for (const f of this.fileList) {
-            const pages = f.activePages || f.pageCount || 1;
-            const docLayout = Number(f.pagesPerSheet) === 2 ? 2 : 1;
-            const sheetsPerCopy = docLayout === 2 ? Math.max(1, Math.ceil(pages / 2)) : pages;
+            const sheetsPerCopy = this.laidOutPagesForFile(f);
             const docCopies = f.copies || this.copies || 1;
             totalLaidOutPages += sheetsPerCopy * docCopies;
           }
@@ -2379,30 +2430,24 @@
 
         get totalPriceRupees() {
           const effDuplex = this.effectiveDuplexMode;
+          const duplexDiscountRate = this.shopInfo.pricing?.duplexDiscount || 0.5;
           if (!this.fileList.length) {
             const rate = this.colorMode === 'color' ? (this.shopInfo.pricing?.colorRate || 10) : (this.shopInfo.pricing?.bwRate || 2);
-            const rawPages = this.activePrintPages;
-            let discount = 0;
-            if (effDuplex === 'duplexlong') {
-              const discPages = Math.floor(rawPages / 2);
-              discount = discPages * (this.shopInfo.pricing?.duplexDiscount || 0.5);
-            }
-            const perCopy = Math.max(0, (rawPages * rate) - discount);
+            const rawPages = Math.max(1, this.activePrintPages);
+            const globalLayout = Number(this.pagesPerSheet) === 2 ? 2 : 1;
+            const laidOutPages = Math.max(1, Math.ceil(rawPages / globalLayout));
+            const discPages = effDuplex === 'duplexlong' ? Math.floor(laidOutPages / 2) : 0;
+            const perCopy = Math.max(0, (rawPages * rate) - (discPages * duplexDiscountRate));
             return (perCopy * this.copies).toFixed(2);
           }
           let totalCost = 0;
           for (const f of this.fileList) {
             const fileColor = (f.colorMode && f.colorMode !== 'default') ? f.colorMode : this.colorMode;
             const rate = fileColor === 'color' ? (this.shopInfo.pricing?.colorRate || 10) : (this.shopInfo.pricing?.bwRate || 2);
-            const pages = f.activePages || f.pageCount || 1;
-            const docLayout = Number(f.pagesPerSheet) === 2 ? 2 : 1;
-            const effPages = docLayout === 2 ? Math.max(1, Math.ceil(pages / 2)) : pages;
-            let discount = 0;
-            if (effDuplex === 'duplexlong') {
-              const discPages = Math.floor(effPages / 2);
-              discount = discPages * (this.shopInfo.pricing?.duplexDiscount || 0.5);
-            }
-            const perCopy = Math.max(0, (effPages * rate) - discount);
+            const pages = Math.max(1, f.activePages || f.pageCount || 1);
+            const laidOutPages = this.laidOutPagesForFile(f);
+            const discPages = effDuplex === 'duplexlong' ? Math.floor(laidOutPages / 2) : 0;
+            const perCopy = Math.max(0, (pages * rate) - (discPages * duplexDiscountRate));
             const docCopies = f.copies || this.copies || 1;
             totalCost += perCopy * docCopies;
           }
@@ -3748,6 +3793,7 @@
               shopSlug: this.shopSlug,
               files: completedFiles,
               customerName: this.customerName,
+              customerNote: this.customerNote,
               colorMode: this.colorMode,
               duplexMode: this.duplexMode,
               pagesPerSheet: this.pagesPerSheet,
@@ -3793,6 +3839,7 @@
                 });
               });
               if (draft.customerName) this.customerName = draft.customerName;
+              if (draft.customerNote) this.customerNote = draft.customerNote;
               if (draft.colorMode) this.colorMode = draft.colorMode;
               if (draft.duplexMode) this.duplexMode = draft.duplexMode;
               if (draft.pagesPerSheet) this.pagesPerSheet = draft.pagesPerSheet;
@@ -4273,6 +4320,7 @@
             payload: {
               shopSlug: this.shopSlug,
               customerName: this.customerName ? this.customerName.trim() : undefined,
+              customerNote: this.customerNote ? this.customerNote.trim() : undefined,
               ...(isCounter ? { payAtCounter: true } : {}),
               files: uploadedFiles,
               printOptions: {
@@ -4281,7 +4329,7 @@
                 duplexMode: this.effectiveDuplexMode,
                 paperSize: 'A4',
                 orientation: 'portrait',
-                pagesPerSheet: (this.fileList.length === 1 && Number(this.fileList[0]?.pagesPerSheet) === 2) ? 2 : 1,
+                pagesPerSheet: this.fileList.length > 0 && this.fileList.every(f => Number(f.pagesPerSheet) === 2) ? 2 : 1,
                 stampPaperMode: this.stampPaperMode
               }
             }
@@ -4541,6 +4589,9 @@
         },
 
         async downloadReceipt() {
+          this.errorMessage = '';
+          this.receiptStatusMsg = '';
+          this.receiptSaving = true;
           try {
             const shopName = (this.shopInfo?.name || 'QrPrintDesk').replace(/[^\x20-\x7E]/g, '');
             const code = (this.orderCode || '#----').replace(/[^\x20-\x7E]/g, '');
@@ -4552,6 +4603,8 @@
             const layoutLabel = this.hasPerFile2on1 ? '2-on-1 Selected' : '1 Page / Sheet';
             const payMode = this.isPayAtCounterOrder ? 'Pay at Counter' : 'Paid Online';
             let amount = `Rs. ${this.totalPriceRupees}`;
+            let custName = (this.customerName || '').trim();
+            let custNote = (this.customerNote || '').trim();
 
             let items = (this.fileList || []).map(f => ({
               name: f.name || 'Document',
@@ -4567,6 +4620,8 @@
                 if (res.ok) {
                   const data = await res.json();
                   if (data.amountRupees) amount = `Rs. ${data.amountRupees}`;
+                  if (!custName && data.customerName) custName = data.customerName;
+                  if (!custNote && data.customerNote) custNote = data.customerNote;
                   if (Array.isArray(data.files) && data.files.length) {
                     items = data.files.map(f => ({
                       name: f.originalFilename || 'Document',
@@ -4588,8 +4643,8 @@
             const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
             const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
 
-            // Clean A5 Receipt Page (420 x 595 pt — dynamically extends if many items)
-            const extraHeight = Math.max(0, items.length - 4) * 26;
+            // Clean A5 Receipt Page (420 x 595 pt — dynamically extends if many items/note)
+            const extraHeight = Math.max(0, items.length - 4) * 26 + (custNote ? 28 : 0);
             const W = 420;
             const H = 595 + extraHeight;
             const page = pdfDoc.addPage([W, H]);
@@ -4624,7 +4679,8 @@
             curY -= 26;
             const metaRows = [
               ['Date & Time', date],
-              ...(this.customerName ? [['Customer', this.customerName.trim()]] : []),
+              ...(custName ? [['Customer', custName]] : []),
+              ...(custNote ? [['Instructions', custNote.slice(0, 44)]] : []),
               ['Print Setting', `${mode} | ${duplex}`],
               ['Layout', layoutLabel]
             ];
@@ -4669,7 +4725,7 @@
 
             const pdfBytes = await pdfDoc.save();
 
-            // Inside Android App -> Native bridge saves real PDF to device Downloads folder
+            // Inside Android App -> Native bridge saves real PDF to device Downloads + opens viewer/share
             if (window.AndroidPrintBridge && typeof window.AndroidPrintBridge.savePdfReceipt === 'function') {
               let bin = '';
               const chunkSize = 8192;
@@ -4678,6 +4734,15 @@
               }
               const b64 = btoa(bin);
               window.AndroidPrintBridge.savePdfReceipt(filename, b64);
+              // Safety fallback in case older native build doesn't fire __onAndroidReceiptResult
+              setTimeout(() => {
+                if (this.receiptSaving) {
+                  this.receiptSaving = false;
+                  if (!this.receiptStatusMsg && !this.errorMessage) {
+                    this.receiptStatusMsg = `Receipt saved: ${filename}`;
+                  }
+                }
+              }, 2000);
               return;
             }
 
@@ -4691,8 +4756,11 @@
             a.click();
             document.body.removeChild(a);
             setTimeout(() => URL.revokeObjectURL(url), 5000);
+            this.receiptSaving = false;
+            this.receiptStatusMsg = `Downloaded ${filename}`;
           } catch (err) {
             console.error('PDF receipt generation error:', err);
+            this.receiptSaving = false;
             this.errorMessage = 'Could not generate PDF receipt: ' + (err.message || 'error');
           }
         },
@@ -4714,7 +4782,10 @@
           this.activePrintPages = 1;
           this.customPageRange = '';
           this.showRangeInput = false;
+          this.customerNote = '';
           this.orderId = '';
+          this.receiptSaving = false;
+          this.receiptStatusMsg = '';
           this.errorMessage = '';
         }
       };

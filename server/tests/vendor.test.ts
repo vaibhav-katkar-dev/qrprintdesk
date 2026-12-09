@@ -336,25 +336,29 @@ describe('Vendor Management & API Endpoints', () => {
       splitBreakdown: [],
       status: 'PAY_AT_COUNTER_PENDING',
       payAtCounter: true,
+      customerNote: 'Please spiral bind after printing',
       retentionUntil: new Date(now.getTime() + 86400000),
       auditTrail: [],
       createdAt: now,
       updatedAt: now
     });
 
-    const [dashRes, anRes, subRes] = await Promise.all([
+    const [dashRes, anRes, subRes, ordRes] = await Promise.all([
       app.fastify.inject({ method: 'GET', url: '/api/vendor/dashboard', headers: { authorization: `Bearer ${agentToken}` } }),
       app.fastify.inject({ method: 'GET', url: '/api/vendor/analytics?period=today', headers: { authorization: `Bearer ${agentToken}` } }),
-      app.fastify.inject({ method: 'GET', url: '/api/vendor/subscription', headers: { authorization: `Bearer ${agentToken}` } })
+      app.fastify.inject({ method: 'GET', url: '/api/vendor/subscription', headers: { authorization: `Bearer ${agentToken}` } }),
+      app.fastify.inject({ method: 'GET', url: `/api/orders/${(await db.collection('orders').findOne({ shopId: shopDoc!._id }))!.orderId}` })
     ]);
 
     expect(dashRes.statusCode).toBe(200);
     expect(anRes.statusCode).toBe(200);
     expect(subRes.statusCode).toBe(200);
+    expect(ordRes.statusCode).toBe(200);
 
     const dash = JSON.parse(dashRes.payload);
     const an = JSON.parse(anRes.payload);
     const sub = JSON.parse(subRes.payload);
+    const ord = JSON.parse(ordRes.payload);
 
     expect(dash.stats.totalOrders).toBe(1);
     expect(dash.stats.todayOrders).toBe(1);
@@ -364,5 +368,6 @@ describe('Vendor Management & API Endpoints', () => {
     expect(an.volume.totalPages).toBe(8);
     expect(sub.subscription.ordersThisMonth).toBe(1);
     expect(dash.subscription.ordersThisMonth).toBe(1);
+    expect(ord.customerNote).toBe('Please spiral bind after printing');
   });
 });

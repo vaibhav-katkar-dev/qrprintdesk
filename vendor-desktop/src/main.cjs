@@ -731,10 +731,30 @@ function parsePageRangeIndices(rangeStr, totalPages) {
   return indices.length > 0 ? indices : Array.from({ length: totalPages }, (_, i) => i);
 }
 
-// Assemble clean, standardized composite PDF (handles 2-on-1 merge, per-file 2-on-1, copies, ranges, margins, borders)
+function normalizePagesPerSheet(value) {
+  const n = Math.floor(Number(value) || 1);
+  return n === 2 || n === 4 ? n : 1;
+}
+
+function getSpecPagesPerSheet(spec, printOptions) {
+  if (printOptions?.mergeSelected) return 2;
+  const globalLayout = normalizePagesPerSheet(printOptions?.pagesPerSheet);
+  if (globalLayout > 1) return globalLayout;
+  return normalizePagesPerSheet(spec?.pagesPerSheet);
+}
+
+function canJoinLayoutChunk(chunk, item, mergeSelected) {
+  if (mergeSelected || !chunk.length) return true;
+  const lastPdfPage = [...chunk].reverse().find(i => i.type === 'pdfPage');
+  if (!lastPdfPage) return true;
+  if (item.type === 'pdfPage') return lastPdfPage.groupKey === item.groupKey;
+  return false;
+}
+
+// Assemble clean, standardized composite PDF (handles N-up merge, per-file layout, copies, ranges, margins, borders)
 async function createJobPrintablePdf(jobId, fileSpecs, printOptions) {
-  const isGlobal2on1 = Number(printOptions?.pagesPerSheet) === 2 || Boolean(printOptions?.mergeSelected);
-  const hasPerFile2on1 = fileSpecs.some(s => Number(s.pagesPerSheet) === 2);
+  const globalPagesPerSheet = printOptions?.mergeSelected ? 2 : normalizePagesPerSheet(printOptions?.pagesPerSheet);
+  const hasPerFileLayout = fileSpecs.some(s => normalizePagesPerSheet(s.pagesPerSheet) > 1);
   const isLandscape = printOptions?.orientation === 'landscape';
   const isStampPaper = Boolean(printOptions?.stampPaperMode);
   const marginPt = (printOptions?.marginPt !== undefined && printOptions?.marginPt !== null) ? Math.max(0, Number(printOptions.marginPt)) : 20;
@@ -746,8 +766,8 @@ async function createJobPrintablePdf(jobId, fileSpecs, printOptions) {
   const hasPerFileCopies = fileSpecs.length > 1 && fileSpecs.some(s => (s.copies || 1) !== (fileSpecs[0].copies || 1));
   const hasPerFilePageRange = fileSpecs.some(s => Boolean(s.pageRange && s.pageRange.trim()));
 
-  // Fast direct bypass: 1 single PDF, 1-on-1 layout, no Stamp Paper, no per-file range modification needed
-  if (!isGlobal2on1 && !hasPerFile2on1 && !isStampPaper && !hasPerFilePageRange && fileSpecs.length === 1 && fileSpecs[0].ext === '.pdf' && !printOptions?.outPathOverride) {
+  // Fast direct bypass: 1 single PDF, normal layout, no Stamp Paper, no per-file range modification needed
+  if (globalPagesPerSheet === 1 && !hasPerFileLayout && !isStampPaper && !hasPerFilePageRange && fileSpecs.length === 1 && fileSpecs[0].ext === '.pdf' && !printOptions?.outPathOverride) {
     return { targetPath: fileSpecs[0].path, copiesAlreadyBaked: false, singleFileCopies: fileSpecs[0].copies };
   }
 
@@ -769,14 +789,15 @@ async function createJobPrintablePdf(jobId, fileSpecs, printOptions) {
     }
   }
 
-  // Should we bake copies into the PDF? Yes when merging multiple files or differing per-file copies
-  const bakeCopies = fileSpecs.length > 1 || hasPerFileCopies || hasPerFile2on1;
+  // Should we bake copies into the PDF? Yes when merging multiple files or differing per-file copies/layout
+  const bakeCopies = fileSpecs.length > 1 || hasPerFileCopies || hasPerFileLayout;
 
   const items = [];
-  for (const spec of fileSpecs) {
+  for (let fIdx = 0; fIdx < fileSpecs.length; fIdx++) {
+    const spec = fileSpecs[fIdx];
     const ext = spec.ext;
     const repeatCount = bakeCopies ? Math.max(1, Number(spec.copies) || Number(printOptions?.copies) || 1) : 1;
-    const item2on1 = isGlobal2on1 || Number(spec.pagesPerSheet) === 2;
+    const itemLayout = getSpecPagesPerSheet(spec, printOptions);
 
     if (['.jpg', '.jpeg', '.png', '.bmp', '.jfif', '.webp'].includes(ext)) {
       const bytes = fs.readFileSync(spec.path);
@@ -787,7 +808,7 @@ async function createJobPrintablePdf(jobId, fileSpecs, printOptions) {
         img = await pdfDoc.embedJpg(bytes);
       }
       for (let c = 0; c < repeatCount; c++) {
-        items.push({ type: 'image', img, width: img.width, height: img.height, item2on1 });
+        items.push({ type: 'image', img, width: img.width, height: img.height, layout: itemLayout, groupKey: `img_${c}` });
       }
     } else if (ext === '.pdf') {
       const bytes = fs.readFileSync(spec.path);
@@ -797,8 +818,9 @@ async function createJobPrintablePdf(jobId, fileSpecs, printOptions) {
       const pageIndices = parsePageRangeIndices(targetRange, totalPages);
       const embeddedPages = await pdfDoc.embedPdf(srcPdf, pageIndices);
       for (let c = 0; c < repeatCount; c++) {
+        const gKey = `pdf_${fIdx}_${c}`;
         for (const ep of embeddedPages) {
-          items.push({ type: 'pdfPage', ep, width: ep.width, height: ep.height, item2on1 });
+          items.push({ type: 'pdfPage', ep, width: ep.width, height: ep.height, layout: itemLayout, groupKey: gKey });
         }
       }
     }
@@ -824,34 +846,67 @@ async function createJobPrintablePdf(jobId, fileSpecs, printOptions) {
     }
   };
 
-  if (isGlobal2on1) {
-    for (let i = 0; i < items.length; i += 2) {
-      renderPairPage(items[i], items[i + 1]);
+  const renderGrid4Page = (chunk) => {
+    const page = pdfDoc.addPage([A4_W, A4_H]);
+    const colW = (A4_W - (marginPt * 3)) / 2;
+    const rowH = (A4_H - (marginPt * 3)) / 2;
+    const leftX = marginPt;
+    const rightX = marginPt * 2 + colW;
+    const bottomY = marginPt;
+    const topY = marginPt * 2 + rowH;
+    chunk.forEach((item, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const bx = col === 0 ? leftX : rightX;
+      const by = row === 0 ? topY : bottomY;
+      drawInBox(page, item, bx, by, colW, rowH);
+    });
+  };
+
+  const renderSinglePage = (item) => {
+    const page = pdfDoc.addPage([A4_W, A4_H]);
+    if (isStampPaper && item === items[0]) {
+      const topStampClearance = 252;
+      const boxW = A4_W - (marginPt * 2);
+      const boxH = A4_H - topStampClearance - marginPt;
+      drawInBox(page, item, marginPt, marginPt, boxW, boxH);
+    } else {
+      const boxW = A4_W - (marginPt * 2);
+      const boxH = A4_H - (marginPt * 2);
+      drawInBox(page, item, marginPt, marginPt, boxW, boxH);
     }
-  } else {
-    let i = 0;
-    while (i < items.length) {
-      const item = items[i];
-      if (item.item2on1) {
-        const nextItem = (i + 1 < items.length && items[i + 1].item2on1) ? items[i + 1] : null;
-        renderPairPage(item, nextItem);
-        i += nextItem ? 2 : 1;
-      } else {
-        const page = pdfDoc.addPage([A4_W, A4_H]);
-        if (isStampPaper && i === 0) {
-          const topStampClearance = 252;
-          const boxW = A4_W - (marginPt * 2);
-          const boxH = A4_H - topStampClearance - marginPt;
-          drawInBox(page, item, marginPt, marginPt, boxW, boxH);
-        } else {
-          const boxW = A4_W - (marginPt * 2);
-          const boxH = A4_H - (marginPt * 2);
-          drawInBox(page, item, marginPt, marginPt, boxW, boxH);
-        }
-        i += 1;
-      }
+  };
+
+  const renderLayoutPage = (chunk, layout) => {
+    if (layout === 4) renderGrid4Page(chunk);
+    else renderPairPage(chunk[0], chunk[1] || null);
+  };
+
+  const mergeSelected = Boolean(printOptions?.mergeSelected);
+  let layoutChunk = [];
+  let layoutChunkLayout = 0;
+  const flushLayoutChunk = () => {
+    if (!layoutChunk.length) return;
+    renderLayoutPage(layoutChunk, layoutChunkLayout);
+    layoutChunk = [];
+    layoutChunkLayout = 0;
+  };
+
+  for (const item of items) {
+    const layout = normalizePagesPerSheet(item.layout);
+    if (layout === 1) {
+      flushLayoutChunk();
+      renderSinglePage(item);
+      continue;
     }
+    if (layoutChunk.length && (layout !== layoutChunkLayout || !canJoinLayoutChunk(layoutChunk, item, mergeSelected))) {
+      flushLayoutChunk();
+    }
+    if (!layoutChunk.length) layoutChunkLayout = layout;
+    layoutChunk.push(item);
+    if (layoutChunk.length >= layoutChunkLayout) flushLayoutChunk();
   }
+  flushLayoutChunk();
 
   const outBytes = await pdfDoc.save();
   const outPath = printOptions?.outPathOverride || path.join(tmpDir, `job_${jobId}_composite.pdf`);
@@ -965,7 +1020,7 @@ ipcMain.handle('print-job', async (event, jobData) => {
         pageRange: f.pageRange || '',
         copies: f.copies || (printOptions && printOptions.copies) || 1,
         colorMode: fileColorMode,
-        pagesPerSheet: f.pagesPerSheet || 1
+        pagesPerSheet: normalizePagesPerSheet(f.pagesPerSheet)
       });
     }
 
