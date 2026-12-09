@@ -4,18 +4,17 @@
 # Run ONCE on a fresh VPS as root:
 #   sudo bash setup-all.sh
 #
-# It installs git, Node.js 22, MongoDB 8, PM2, clones the repo to
+# It installs git, Node.js 22, PM2, clones the repo to
 # /opt/qrprintdesk, configures server/.env, installs production deps,
-# seeds MongoDB, starts the backend under PM2, and enables PM2 resurrect
-# on boot.
+# seeds the database, starts the backend under PM2, and enables PM2 resurrect
+# on boot. MongoDB is expected on Atlas via MONGO_URI (no local mongod).
 #
 # Optional env overrides (export before running):
 #   REPO_URL=https://github.com/vaibhav-katkar-dev/qrprintdesk.git
 #   APP_DIR=/opt/qrprintdesk
 #   BRANCH=main
 #   SERVICE_USER=qrprintdesk
-#   INSTALL_MONGODB=0                 # use external MONGO_URI/Atlas
-#   MONGO_URI=mongodb://...           # external MongoDB
+#   MONGO_URI=mongodb+srv://...     # MongoDB Atlas URI (required)
 #   DB_NAME=QrPrintDesk
 #   PORT=3000
 #   STORAGE_MODE=local|r2
@@ -29,13 +28,11 @@ APP_DIR="${APP_DIR:-/opt/qrprintdesk}"
 BRANCH="${BRANCH:-main}"
 SERVICE_USER="${SERVICE_USER:-qrprintdesk}"
 NODE_MAJOR="${NODE_MAJOR:-22}"
-MONGO_VERSION="${MONGO_VERSION:-8.0}"
-INSTALL_MONGODB="${INSTALL_MONGODB:-1}"
 PORT="${PORT:-3000}"
 DB_NAME="${DB_NAME:-QrPrintDesk}"
 STORAGE_MODE="${STORAGE_MODE:-local}"
 PUBLIC_URL="${PUBLIC_URL:-${DOMAIN:+https://$DOMAIN}}"
-MONGO_URI="${MONGO_URI:-mongodb://127.0.0.1:27017/}"
+MONGO_URI="${MONGO_URI:-}"
 CONFIGURE_UFW="${CONFIGURE_UFW:-0}"
 PM2_HOME_DIR="$APP_DIR/.pm2"
 
@@ -96,33 +93,8 @@ fi
 node -v
 npm -v
 
-# ── 5. MongoDB ───────────────────────────────────────────────────────
-if [[ "$INSTALL_MONGODB" == "1" ]]; then
-  if ! grep -qw avx /proc/cpuinfo; then
-    die "CPU does not report AVX; MongoDB 8 requires AVX. Use INSTALL_MONGODB=0 with Atlas/external MONGO_URI instead."
-  fi
-  log "Installing MongoDB Community ${MONGO_VERSION}"
-  curl -fsSL "https://pgp.mongodb.com/server-${MONGO_VERSION}.asc" | \
-    gpg --dearmor -o "/usr/share/keyrings/mongodb-server-${MONGO_VERSION}.gpg"
-  echo "deb [arch=amd64 signed-by=/usr/share/keyrings/mongodb-server-${MONGO_VERSION}.gpg] https://repo.mongodb.org/apt/debian bookworm/mongodb-org/${MONGO_VERSION} main" \
-    > /etc/apt/sources.list.d/mongodb-org-${MONGO_VERSION}.list
-  apt-get update -y
-  if dpkg -s mongodb >/dev/null 2>&1; then
-    warn "Removing conflicting Debian 'mongodb' package"
-    apt-get purge -y mongodb
-  fi
-  apt-get install -y mongodb-org
-  systemctl enable --now mongod
-  log "Waiting for mongod"
-  for _ in $(seq 1 30); do
-    mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1 && break
-    sleep 2
-  done
-  mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null || die "mongod did not become ready"
-  ok "MongoDB is responding"
-else
-  warn "INSTALL_MONGODB=0; ensure MONGO_URI points to a reachable MongoDB."
-fi
+# ── 5. MongoDB Atlas (external) ──────────────────────────────────────
+log "Using MongoDB Atlas via MONGO_URI (no local mongod installed)"
 
 # ── 6. PM2 ───────────────────────────────────────────────────────────
 log "Installing PM2"
@@ -162,6 +134,13 @@ ensure_secret() {
   fi
 }
 
+if [[ -z "$MONGO_URI" ]]; then
+  MONGO_URI="$(grep -E '^MONGO_URI=' "$ENV_FILE" | tail -1 | cut -d= -f2- || true)"
+fi
+if [[ -z "$MONGO_URI" || "$MONGO_URI" == mongodb://127.0.0.1* || "$MONGO_URI" == *your* || "$MONGO_URI" == *'<'* ]]; then
+  die "Set MONGO_URI to your MongoDB Atlas URI, e.g. MONGO_URI='mongodb+srv://user:pass@cluster.example.mongodb.net/'"
+fi
+
 log "Applying non-secret defaults to .env"
 upsert_env PORT "$PORT"
 upsert_env HOST "0.0.0.0"
@@ -193,7 +172,7 @@ chmod 600 "$ENV_FILE"
 log "Installing production dependencies"
 as_service bash -c "cd '$SERVER_DIR' && npm ci --omit=dev"
 
-log "Seeding MongoDB"
+log "Seeding database (Atlas)"
 as_service bash -c "cd '$SERVER_DIR' && npm run seed"
 
 # ── 9. PM2 process + boot resurrect ──────────────────────────────────
@@ -222,7 +201,7 @@ chmod 755 /usr/local/bin/qrprintdesk-pm2
 cat > "/etc/systemd/system/pm2-${SERVICE_USER}.service" <<EOF
 [Unit]
 Description=PM2 process manager for ${SERVICE_USER}
-After=network-online.target mongod.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]

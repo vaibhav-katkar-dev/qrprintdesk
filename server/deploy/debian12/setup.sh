@@ -7,8 +7,7 @@
 #   sudo PUBLIC_URL=https://your-domain.example.com bash server/deploy/debian12/setup.sh
 #
 # Optional env overrides:
-#   INSTALL_MONGODB=0        skip local MongoDB (use external MONGO_URI/Atlas)
-#   MONGO_URI=...            external MongoDB URI
+#   MONGO_URI=...            MongoDB Atlas URI (required)
 #   DB_NAME=QrPrintDesk
 #   PORT=3000
 #   STORAGE_MODE=local|r2
@@ -23,13 +22,11 @@ SERVER_DIR="$APP_DIR/server"
 SERVICE_NAME="qrprintdesk"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
 NODE_MAJOR="${NODE_MAJOR:-22}"
-MONGO_VERSION="${MONGO_VERSION:-8.0}"
-INSTALL_MONGODB="${INSTALL_MONGODB:-1}"
 PORT="${PORT:-3000}"
 DB_NAME="${DB_NAME:-QrPrintDesk}"
 STORAGE_MODE="${STORAGE_MODE:-local}"
 PUBLIC_URL="${PUBLIC_URL:-${DOMAIN:+https://$DOMAIN}}"
-MONGO_URI="${MONGO_URI:-mongodb://127.0.0.1:27017/}"
+MONGO_URI="${MONGO_URI:-}"
 
 log() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 ok()  { printf '\033[1;32m[ok]\033[0m %s\n' "$*"; }
@@ -72,38 +69,6 @@ fi
 node -v
 npm -v
 
-# ── MongoDB ─────────────────────────────────────────────────────────
-if [[ "$INSTALL_MONGODB" == "1" ]]; then
-  if ! grep -qw avx /proc/cpuinfo; then
-    die "CPU does not report AVX; MongoDB 8 requires AVX. Use INSTALL_MONGODB=0 with MongoDB Atlas/external MONGO_URI instead."
-  fi
-
-  log "Installing MongoDB Community ${MONGO_VERSION}"
-  curl -fsSL "https://pgp.mongodb.com/server-${MONGO_VERSION}.asc" | \
-    gpg --dearmor -o "/usr/share/keyrings/mongodb-server-${MONGO_VERSION}.gpg"
-  echo "deb [arch=amd64 signed-by=/usr/share/keyrings/mongodb-server-${MONGO_VERSION}.gpg] https://repo.mongodb.org/apt/debian bookworm/mongodb-org/${MONGO_VERSION} main" \
-    > /etc/apt/sources.list.d/mongodb-org-${MONGO_VERSION}.list
-  apt-get update -y
-  if dpkg -s mongodb >/dev/null 2>&1; then
-    warn "Removing conflicting Debian 'mongodb' package"
-    apt-get purge -y mongodb
-  fi
-  apt-get install -y mongodb-org
-  systemctl enable --now mongod
-
-  log "Waiting for mongod"
-  for _ in $(seq 1 30); do
-    if mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; then
-      ok "MongoDB is responding"
-      break
-    fi
-    sleep 2
-  done
-  mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null || die "mongod did not become ready"
-else
-  warn "INSTALL_MONGODB=0; make sure MONGO_URI points to a reachable MongoDB."
-fi
-
 # ── Application files ───────────────────────────────────────────────
 log "Preparing application directory"
 cd "$SERVER_DIR"
@@ -138,6 +103,13 @@ ensure_secret() {
   fi
 }
 
+if [[ -z "$MONGO_URI" ]]; then
+  MONGO_URI="$(grep -E '^MONGO_URI=' "$ENV_FILE" | tail -1 | cut -d= -f2- || true)"
+fi
+if [[ -z "$MONGO_URI" || "$MONGO_URI" == mongodb://127.0.0.1* || "$MONGO_URI" == *your* || "$MONGO_URI" == *'<'* ]]; then
+  die "Set MONGO_URI to your MongoDB Atlas URI, e.g. MONGO_URI='mongodb+srv://user:pass@cluster.example.mongodb.net/'"
+fi
+
 log "Applying non-secret defaults to .env"
 upsert_env PORT "$PORT"
 upsert_env HOST "0.0.0.0"
@@ -171,7 +143,7 @@ chmod 600 "$ENV_FILE"
 log "Installing production dependencies (npm ci --omit=dev)"
 npm ci --omit=dev
 
-log "Seeding MongoDB"
+log "Seeding database (Atlas)"
 npm run seed
 
 # ── systemd service ─────────────────────────────────────────────────
@@ -179,7 +151,7 @@ NODE_BIN="$(command -v node)"
 cat > "$SERVICE_FILE" <<EOF
 [Unit]
 Description=QrPrintDesk Control Plane
-After=network-online.target mongod.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]

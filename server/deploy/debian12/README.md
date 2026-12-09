@@ -1,11 +1,16 @@
 # QrPrintDesk on Debian 12 VPS
 
-Recommended for a fresh VPS: `setup-all.sh` is a single root-run provisioner. It installs git, Node.js 22, MongoDB Community 8.0, PM2, clones the repo to `/opt/qrprintdesk`, writes `server/.env`, installs production dependencies, seeds MongoDB, starts the backend under PM2, and enables PM2 resurrect on boot.
+MongoDB is expected on **MongoDB Atlas** — the scripts do not install or run a local `mongod`. You must provide `MONGO_URI` (`mongodb+srv://...`).
+
+Recommended for a fresh VPS: `setup-all.sh` is a single root-run provisioner. It installs git, Node.js 22, PM2, clones the repo to `/opt/qrprintdesk`, writes `server/.env`, installs production dependencies, seeds the database, starts the backend under PM2, and enables PM2 resurrect on boot.
 
 ## One-time deploy (fresh VPS)
 
 ```bash
-sudo PUBLIC_URL=https://print.example.com bash server/deploy/debian12/setup-all.sh
+sudo \
+  MONGO_URI='mongodb+srv://user:pass@cluster.example.mongodb.net/?retryWrites=true&w=majority' \
+  PUBLIC_URL=https://print.example.com \
+  bash server/deploy/debian12/setup-all.sh
 ```
 
 If you download just the script, run `sudo bash setup-all.sh` — it clones the repo itself.
@@ -13,17 +18,13 @@ If you download just the script, run `sudo bash setup-all.sh` — it clones the 
 ## Common options
 
 ```bash
-# Use MongoDB Atlas / external Mongo instead of local mongod
-sudo INSTALL_MONGODB=0 \
-     MONGO_URI='mongodb+srv://user:pass@cluster.example.mongodb.net/?retryWrites=true&w=majority' \
-     PUBLIC_URL=https://print.example.com \
-     bash server/deploy/debian12/setup-all.sh
-
 # Use Cloudflare R2 for object storage instead of local disk
-sudo STORAGE_MODE=r2 PUBLIC_URL=https://print.example.com bash server/deploy/debian12/setup-all.sh
+sudo MONGO_URI='mongodb+srv://...' STORAGE_MODE=r2 PUBLIC_URL=https://print.example.com \
+  bash server/deploy/debian12/setup-all.sh
 
 # Optional: open SSH + app port with ufw (only if you know your SSH setup)
-sudo CONFIGURE_UFW=1 PUBLIC_URL=https://print.example.com bash server/deploy/debian12/setup-all.sh
+sudo MONGO_URI='mongodb+srv://...' CONFIGURE_UFW=1 PUBLIC_URL=https://print.example.com \
+  bash server/deploy/debian12/setup-all.sh
 ```
 
 After setup, edit `/opt/qrprintdesk/server/.env` for payment gateway keys, R2 credentials, WhatsApp, Google login, etc., then restart:
@@ -61,15 +62,16 @@ Or re-run the provisioner; it pulls `main`, reinstalls deps, reseeds, and restar
 
 ## Alternative: existing clone + systemd
 
-`setup.sh` is the lighter repo-local installer for an already-cloned checkout. It uses Node.js 22, MongoDB 8, `npm ci --omit=dev`, seeds the DB, and runs the control plane as a systemd service named `qrprintdesk`.
+`setup.sh` is the lighter repo-local installer for an already-cloned checkout. It uses Node.js 22, `npm ci --omit=dev`, seeds the database, and runs the control plane as a systemd service named `qrprintdesk`. It also requires `MONGO_URI` (Atlas).
 
 ```bash
 cd /path/to/qrprintdesk
-sudo PUBLIC_URL=https://print.example.com bash server/deploy/debian12/setup.sh
+sudo MONGO_URI='mongodb+srv://...' PUBLIC_URL=https://print.example.com \
+  bash server/deploy/debian12/setup.sh
 ```
 
 ## Notes
 
 - Both scripts expect Debian 12 (`bookworm`) on `amd64`.
-- MongoDB 8 requires a CPU with AVX. If your VPS lacks AVX, use `INSTALL_MONGODB=0` with Atlas/external MongoDB.
+- No local MongoDB is installed; `MONGO_URI` must point to MongoDB Atlas (or another reachable MongoDB).
 - The scripts do not configure HTTPS by default. Put nginx/Caddy or a Cloudflare Tunnel in front of port `3000` for public traffic.
