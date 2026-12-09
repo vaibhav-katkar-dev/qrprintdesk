@@ -22,6 +22,11 @@
 #   DOMAIN=example.com                # shorthand for PUBLIC_URL=https://domain
 #   CONFIGURE_UFW=1                   # also allow SSH + PORT via ufw (careful)
 #   ENV_FILE=/path/to/env             # optional pre-made .env to install (keeps secrets off chat/git)
+#   CLOUDFLARE_TUNNEL=auto|named|quick|0   # auto=named if token exists, quick=random URL, 0=off
+#   TUNNEL_TOKEN=...                  # Cloudflare named-tunnel token (secret; not committed)
+#   TUNNEL_TOKEN_FILE=/path/token     # optional token file to use instead of server/config/tunnel_token.txt
+#   QUICK_TUNNEL=1                    # shortcut for CLOUDFLARE_TUNNEL=quick
+#   UPDATE_ENV=1                      # write detected tunnel URL into .env and restart PM2
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/vaibhav-katkar-dev/qrprintdesk.git}"
@@ -36,6 +41,11 @@ PUBLIC_URL="${PUBLIC_URL:-${DOMAIN:+https://$DOMAIN}}"
 MONGO_URI="${MONGO_URI:-}"
 CONFIGURE_UFW="${CONFIGURE_UFW:-0}"
 ENV_FILE_SOURCE="${ENV_FILE:-}"
+CLOUDFLARE_TUNNEL="${CLOUDFLARE_TUNNEL:-auto}"
+QUICK_TUNNEL="${QUICK_TUNNEL:-0}"
+TUNNEL_TOKEN="${TUNNEL_TOKEN:-}"
+TUNNEL_TOKEN_FILE="${TUNNEL_TOKEN_FILE:-}"
+UPDATE_ENV="${UPDATE_ENV:-0}"
 PM2_HOME_DIR="$APP_DIR/.pm2"
 
 log()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -268,6 +278,52 @@ if [[ "$healthy" != "1" ]]; then
 fi
 ok "Backend healthy on port ${PORT}"
 
+# ── 12. Optional Cloudflare Tunnel ───────────────────────────────────
+CF_TUNNEL_SCRIPT="$SERVER_DIR/deploy/debian12/cloudflare-tunnel.sh"
+tunnel_mode="$CLOUDFLARE_TUNNEL"
+[[ "$QUICK_TUNNEL" == "1" ]] && tunnel_mode="quick"
+tunnel_token_present=0
+if [[ -n "$TUNNEL_TOKEN" || -n "$TUNNEL_TOKEN_FILE" || -s "$SERVER_DIR/config/tunnel_token.txt" ]]; then
+  tunnel_token_present=1
+fi
+
+run_tunnel() {
+  env APP_DIR="$APP_DIR" SERVICE_USER="$SERVICE_USER" PORT="$PORT" \
+    PUBLIC_URL="$PUBLIC_URL" TUNNEL_TOKEN="${TUNNEL_TOKEN:-}" \
+    TUNNEL_TOKEN_FILE="${TUNNEL_TOKEN_FILE:-}" UPDATE_ENV="$UPDATE_ENV" \
+    bash "$CF_TUNNEL_SCRIPT" setup
+}
+
+case "$tunnel_mode" in
+  0|off|false|no)
+    ok "Cloudflare Tunnel disabled (CLOUDFLARE_TUNNEL=$tunnel_mode)"
+    ;;
+  quick)
+    [[ -f "$CF_TUNNEL_SCRIPT" ]] || die "Missing $CF_TUNNEL_SCRIPT"
+    log "Configuring quick Cloudflare Tunnel"
+    run_tunnel || warn "Cloudflare quick tunnel failed; backend is still running locally."
+    ;;
+  auto)
+    if [[ "$tunnel_token_present" == "1" ]]; then
+      [[ -f "$CF_TUNNEL_SCRIPT" ]] || die "Missing $CF_TUNNEL_SCRIPT"
+      log "Configuring named Cloudflare Tunnel (token detected)"
+      run_tunnel || warn "Cloudflare named tunnel failed; backend is still running locally."
+    else
+      ok "No Cloudflare tunnel token found; tunnel skipped. Set TUNNEL_TOKEN or CLOUDFLARE_TUNNEL=quick."
+    fi
+    ;;
+  named|1|true|yes)
+    [[ "$tunnel_token_present" == "1" ]] || \
+      die "CLOUDFLARE_TUNNEL=$tunnel_mode requires TUNNEL_TOKEN, TUNNEL_TOKEN_FILE, or $SERVER_DIR/config/tunnel_token.txt"
+    [[ -f "$CF_TUNNEL_SCRIPT" ]] || die "Missing $CF_TUNNEL_SCRIPT"
+    log "Configuring named Cloudflare Tunnel"
+    run_tunnel || warn "Cloudflare named tunnel failed; backend is still running locally."
+    ;;
+  *)
+    die "Unknown CLOUDFLARE_TUNNEL='$tunnel_mode' (use auto|named|quick|0)"
+    ;;
+esac
+
 cat <<EOF
 
 Setup complete.
@@ -286,4 +342,7 @@ if [[ -n "$PUBLIC_URL" ]]; then
 else
   echo "Public URL  : set PUBLIC_URL/DOMAIN and re-run, or edit ${ENV_FILE}"
 fi
-echo "Next        : put HTTPS (nginx/Caddy or Cloudflare Tunnel) in front of port ${PORT}, then add payment/R2 keys in ${ENV_FILE}"
+if [[ "$tunnel_mode" != "0" && "$tunnel_mode" != "off" && "$tunnel_mode" != "false" && "$tunnel_mode" != "no" ]]; then
+  echo "Tunnel      : sudo bash $CF_TUNNEL_SCRIPT status"
+fi
+echo "Next        : add payment/R2 keys in ${ENV_FILE}; tunnel status: sudo bash $CF_TUNNEL_SCRIPT status"

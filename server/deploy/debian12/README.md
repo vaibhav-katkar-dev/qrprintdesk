@@ -25,6 +25,15 @@ sudo MONGO_URI='mongodb+srv://...' STORAGE_MODE=r2 PUBLIC_URL=https://print.exam
 # Optional: open SSH + app port with ufw (only if you know your SSH setup)
 sudo MONGO_URI='mongodb+srv://...' CONFIGURE_UFW=1 PUBLIC_URL=https://print.example.com \
   bash server/deploy/debian12/setup-all.sh
+
+# Cloudflare Tunnel in the same one-shot setup
+# named/static tunnel (recommended): provide the token, PUBLIC_URL must match the tunnel hostname
+sudo MONGO_URI='mongodb+srv://...' PUBLIC_URL=https://print.example.com \
+  TUNNEL_TOKEN='...' bash server/deploy/debian12/setup-all.sh
+
+# quick random trycloudflare.com URL
+sudo MONGO_URI='mongodb+srv://...' CLOUDFLARE_TUNNEL=quick \
+  bash server/deploy/debian12/setup-all.sh
 ```
 
 ## Deliver env safely (recommended)
