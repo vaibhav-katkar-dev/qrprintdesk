@@ -143,17 +143,21 @@ pm2_as_service start "$SERVER_DIR/ecosystem.config.cjs"
 pm2_as_service save
 
 # ── Health check ────────────────────────────────────────────────────
-log "Waiting for health check"
-healthy=0
-for _ in $(seq 1 30); do
-  if curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/health" 2>/dev/null | grep -q '"status":"healthy"'; then
-    healthy=1
-    break
-  fi
-  sleep 2
-done
+wait_for_health() {
+  local tries="${1:-30}"
+  local _ healthy=0
+  for _ in $(seq 1 "$tries"); do
+    if curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/health" 2>/dev/null | grep -q '"status":"healthy"'; then
+      healthy=1
+      break
+    fi
+    sleep 2
+  done
+  [[ "$healthy" == "1" ]]
+}
 
-if [[ "$healthy" != "1" ]]; then
+log "Waiting for health check"
+if ! wait_for_health; then
   warn "Health check failed. Recent PM2 logs:"
   tail -n 80 "$PM2_HOME_DIR/logs/${APP_NAME}-error.log" 2>/dev/null || true
   tail -n 80 "$PM2_HOME_DIR/logs/${APP_NAME}-out.log" 2>/dev/null || true
@@ -163,12 +167,32 @@ fi
 
 ok "Backend healthy on port ${PORT}"
 
-# Optional Cloudflare Tunnel (named token auto-start, or quick with START_CLOUDFLARE_TUNNEL=1)
+# Ensure Cloudflare Tunnel (named if token exists, otherwise quick URL)
 CF_TUNNEL_SCRIPT="$SERVER_DIR/deploy/debian12/cloudflare-tunnel.sh"
-if [[ -f "$CF_TUNNEL_SCRIPT" && ( -s "$SERVER_DIR/config/tunnel_token.txt" || "${START_CLOUDFLARE_TUNNEL:-0}" == "1" ) ]]; then
-  log "Starting Cloudflare Tunnel"
-  bash "$CF_TUNNEL_SCRIPT" setup || warn "Cloudflare Tunnel setup failed; backend is still running locally."
-fi
+tunnel_mode="${START_CLOUDFLARE_TUNNEL:-1}"
+force_quick=0
+[[ "$tunnel_mode" == "quick" ]] && force_quick=1
+case "$tunnel_mode" in
+  0|off|false|no)
+    ;;
+  *)
+    if [[ ! -f "$CF_TUNNEL_SCRIPT" ]]; then
+      warn "Cloudflare Tunnel script missing: $CF_TUNNEL_SCRIPT"
+    else
+      log "Ensuring Cloudflare Tunnel"
+      env UPDATE_ENV=1 FORCE_QUICK_TUNNEL="$force_quick" PORT="$PORT" SERVICE_USER="$SERVICE_USER" \
+        bash "$CF_TUNNEL_SCRIPT" setup || warn "Cloudflare Tunnel setup failed; backend is still running locally."
+      log "Re-checking backend health after tunnel setup"
+      if ! wait_for_health; then
+        warn "Backend health re-check failed after tunnel setup. Recent PM2 logs:"
+        tail -n 80 "$PM2_HOME_DIR/logs/${APP_NAME}-error.log" 2>/dev/null || true
+        tail -n 80 "$PM2_HOME_DIR/logs/${APP_NAME}-out.log" 2>/dev/null || true
+        pm2_as_service status || true
+        die "Backend is not healthy on port ${PORT}."
+      fi
+    fi
+    ;;
+esac
 
 pm2_as_service status || true
 

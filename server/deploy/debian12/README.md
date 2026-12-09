@@ -103,7 +103,7 @@ sudo bash START_SERVER.sh
 
 It checks Node/PM2/`.env`/`MONGO_URI`/deps, installs PM2 or deps if missing, repairs the PM2 wrapper + boot-resurrect paths for this app dir, frees stale app processes on the port, starts `shopprint-control-plane` under PM2, waits for `/health`, prints status/URLs, and exits non-zero with logs if the backend is not healthy.
 
-If `server/config/tunnel_token.txt` exists, `START_SERVER.sh` also starts the static Cloudflare Tunnel automatically. For a quick random `trycloudflare.com` URL, run `sudo START_CLOUDFLARE_TUNNEL=1 bash START_SERVER.sh`.
+`START_SERVER.sh` also ensures the Cloudflare Tunnel by default: named/static if `server/config/tunnel_token.txt` or `TUNNEL_TOKEN` exists, otherwise a quick `trycloudflare.com` URL that is written back into `server/.env`. Disable with `sudo START_CLOUDFLARE_TUNNEL=0 bash START_SERVER.sh`; force quick with `START_CLOUDFLARE_TUNNEL=quick`.
 
 ## Cloudflare Tunnel (public HTTPS)
 

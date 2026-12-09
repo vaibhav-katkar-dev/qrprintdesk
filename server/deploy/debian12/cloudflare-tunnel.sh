@@ -242,6 +242,11 @@ EOF
 
 cmd_setup() {
   install_cloudflared
+  if [[ "${FORCE_QUICK_TUNNEL:-0}" == "1" ]]; then
+    setup_quick
+    ok "Cloudflare Tunnel setup finished"
+    return 0
+  fi
   local token
   token="$(read_token)"
   if [[ -n "$token" ]]; then

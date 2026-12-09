@@ -22,7 +22,7 @@
 #   DOMAIN=example.com                # shorthand for PUBLIC_URL=https://domain
 #   CONFIGURE_UFW=1                   # also allow SSH + PORT via ufw (careful)
 #   ENV_FILE=/path/to/env             # optional pre-made .env to install (keeps secrets off chat/git)
-#   CLOUDFLARE_TUNNEL=auto|named|quick|0   # auto=named if token exists, quick=random URL, 0=off
+#   CLOUDFLARE_TUNNEL=auto|named|quick|0   # auto=named if token else quick, quick=random URL, 0=off
 #   TUNNEL_TOKEN=...                  # Cloudflare named-tunnel token (secret; not committed)
 #   TUNNEL_TOKEN_FILE=/path/token     # optional token file to use instead of server/config/tunnel_token.txt
 #   QUICK_TUNNEL=1                    # shortcut for CLOUDFLARE_TUNNEL=quick
@@ -45,7 +45,7 @@ CLOUDFLARE_TUNNEL="${CLOUDFLARE_TUNNEL:-auto}"
 QUICK_TUNNEL="${QUICK_TUNNEL:-0}"
 TUNNEL_TOKEN="${TUNNEL_TOKEN:-}"
 TUNNEL_TOKEN_FILE="${TUNNEL_TOKEN_FILE:-}"
-UPDATE_ENV="${UPDATE_ENV:-0}"
+UPDATE_ENV="${UPDATE_ENV:-1}"
 PM2_HOME_DIR="$APP_DIR/.pm2"
 
 log()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -288,9 +288,11 @@ if [[ -n "$TUNNEL_TOKEN" || -n "$TUNNEL_TOKEN_FILE" || -s "$SERVER_DIR/config/tu
 fi
 
 run_tunnel() {
+  local force_quick="${1:-0}"
   env APP_DIR="$APP_DIR" SERVICE_USER="$SERVICE_USER" PORT="$PORT" \
     PUBLIC_URL="$PUBLIC_URL" TUNNEL_TOKEN="${TUNNEL_TOKEN:-}" \
     TUNNEL_TOKEN_FILE="${TUNNEL_TOKEN_FILE:-}" UPDATE_ENV="$UPDATE_ENV" \
+    FORCE_QUICK_TUNNEL="$force_quick" \
     bash "$CF_TUNNEL_SCRIPT" setup
 }
 
@@ -301,23 +303,23 @@ case "$tunnel_mode" in
   quick)
     [[ -f "$CF_TUNNEL_SCRIPT" ]] || die "Missing $CF_TUNNEL_SCRIPT"
     log "Configuring quick Cloudflare Tunnel"
-    run_tunnel || warn "Cloudflare quick tunnel failed; backend is still running locally."
+    run_tunnel 1 || warn "Cloudflare quick tunnel failed; backend is still running locally."
     ;;
   auto)
+    [[ -f "$CF_TUNNEL_SCRIPT" ]] || die "Missing $CF_TUNNEL_SCRIPT"
     if [[ "$tunnel_token_present" == "1" ]]; then
-      [[ -f "$CF_TUNNEL_SCRIPT" ]] || die "Missing $CF_TUNNEL_SCRIPT"
       log "Configuring named Cloudflare Tunnel (token detected)"
-      run_tunnel || warn "Cloudflare named tunnel failed; backend is still running locally."
     else
-      ok "No Cloudflare tunnel token found; tunnel skipped. Set TUNNEL_TOKEN or CLOUDFLARE_TUNNEL=quick."
+      log "No tunnel token found; starting quick Cloudflare Tunnel"
     fi
+    run_tunnel 0 || warn "Cloudflare tunnel failed; backend is still running locally."
     ;;
   named|1|true|yes)
     [[ "$tunnel_token_present" == "1" ]] || \
       die "CLOUDFLARE_TUNNEL=$tunnel_mode requires TUNNEL_TOKEN, TUNNEL_TOKEN_FILE, or $SERVER_DIR/config/tunnel_token.txt"
     [[ -f "$CF_TUNNEL_SCRIPT" ]] || die "Missing $CF_TUNNEL_SCRIPT"
     log "Configuring named Cloudflare Tunnel"
-    run_tunnel || warn "Cloudflare named tunnel failed; backend is still running locally."
+    run_tunnel 0 || warn "Cloudflare named tunnel failed; backend is still running locally."
     ;;
   *)
     die "Unknown CLOUDFLARE_TUNNEL='$tunnel_mode' (use auto|named|quick|0)"
