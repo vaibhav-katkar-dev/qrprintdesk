@@ -142,11 +142,19 @@ export const authRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts) 
   });
 
   // Vendor Registration: creates a new shop + agent token in one call
-  // Body: { shopName, ownerEmail, pin, stationName }
+  // Body: { shopName, ownerEmail, pin, stationName, contactPhone?, storePhotoDataUrl?, location? }
   fastify.post<{
-    Body: { shopName: string; ownerEmail: string; pin: string; stationName: string };
+    Body: {
+      shopName: string;
+      ownerEmail: string;
+      pin: string;
+      stationName: string;
+      contactPhone?: string;
+      storePhotoDataUrl?: string;
+      location?: { lat?: number; lng?: number; mapsUrl?: string; address?: string };
+    };
   }>('/auth/vendor/register', async (request, reply) => {
-    const { shopName, ownerEmail, pin, stationName } = request.body || {};
+    const { shopName, ownerEmail, pin, stationName, contactPhone, storePhotoDataUrl, location } = request.body || {};
     if (!shopName || !ownerEmail || !pin || !stationName) {
       return reply.code(400).send({ error: 'Missing shopName, ownerEmail, pin or stationName' });
     }
@@ -177,12 +185,32 @@ export const authRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts) 
     const { hash: pinHash } = { hash: hashToken(pin) };
     const now = new Date();
 
+    const cleanPhone = typeof contactPhone === 'string' ? contactPhone.trim().slice(0, 20) : undefined;
+    const cleanPhoto = (typeof storePhotoDataUrl === 'string' && /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(storePhotoDataUrl) && storePhotoDataUrl.length <= 650000)
+      ? storePhotoDataUrl
+      : undefined;
+    let cleanLoc: ShopDocument['location'] | undefined;
+    if (location && typeof location === 'object') {
+      const lat = typeof location.lat === 'number' && Number.isFinite(location.lat) ? location.lat : undefined;
+      const lng = typeof location.lng === 'number' && Number.isFinite(location.lng) ? location.lng : undefined;
+      const mapsUrl = typeof location.mapsUrl === 'string' && /^https?:\/\//i.test(location.mapsUrl.trim())
+        ? location.mapsUrl.trim().slice(0, 500)
+        : (lat !== undefined && lng !== undefined ? `https://maps.google.com/?q=${lat},${lng}` : undefined);
+      const address = typeof location.address === 'string' ? location.address.trim().slice(0, 200) : undefined;
+      if (lat !== undefined || lng !== undefined || mapsUrl || address) {
+        cleanLoc = { lat, lng, mapsUrl, address };
+      }
+    }
+
     const shopDoc: ShopDocument = {
       _id: new ObjectId(),
       name: shopName.trim().slice(0, 80),
       slug,
       ownerEmail: ownerEmail.trim().toLowerCase(),
       pinHash,
+      ...(cleanPhone ? { contactPhone: cleanPhone } : {}),
+      ...(cleanPhoto ? { storePhotoDataUrl: cleanPhoto } : {}),
+      ...(cleanLoc ? { location: cleanLoc } : {}),
       pricing: {
         bwPerPagePaise: 150,
         colorPerPagePaise: 500,

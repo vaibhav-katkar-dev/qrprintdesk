@@ -262,14 +262,29 @@ export const webhookRoutes: FastifyPluginAsync<{ db: Db; mongoClient: MongoClien
       const shopId = payload.udf5;
       const planId = (payload.udf3 || 'STARTER').toUpperCase() as any;
       const billingCycle = (payload.udf4 || 'monthly').toLowerCase() as any;
+      const paidAmountRupees = Number(payload.amount || 0);
 
       if (shopId && ObjectId.isValid(shopId)) {
+        const checkout = txnid ? await db.collection('subscription_checkouts').findOne({ orderId: txnid }) : null;
+        if (checkout) {
+          const validMatch =
+            checkout.shopId === shopId &&
+            checkout.planId === planId &&
+            checkout.billingCycle === billingCycle &&
+            paidAmountRupees >= (checkout.expectedAmountRupees - 0.01);
+          if (!validMatch) {
+            request.log.warn({ txnid, shopId, planId, billingCycle, paidAmountRupees }, 'Subscription webhook checkout validation mismatch');
+            return reply.code(400).send({ error: 'Subscription amount or metadata mismatch' });
+          }
+        }
         await upgradeShopSubscription({
           db,
           shopId,
           planId,
           billingCycle,
-          paymentTxnId: eventId
+          paymentTxnId: eventId,
+          checkoutOrderId: txnid || undefined,
+          paidAmountRupees: Number.isFinite(paidAmountRupees) && paidAmountRupees > 0 ? paidAmountRupees : undefined
         });
         request.log.info({ shopId, planId, billingCycle, eventId }, 'Vendor subscription upgraded via PayU webhook');
         return reply.code(200).send({ status: 'SUBSCRIPTION_UPGRADED', shopId, planId });
@@ -427,13 +442,28 @@ export const webhookRoutes: FastifyPluginAsync<{ db: Db; mongoClient: MongoClien
         const shopId = payload.udf5;
         const planId = (payload.udf3 || 'STARTER').toUpperCase() as any;
         const billingCycle = (payload.udf4 || 'monthly').toLowerCase() as any;
+        const paidAmountRupees = Number(payload.amount || 0);
         if (shopId && ObjectId.isValid(shopId)) {
+          const checkout = await db.collection('subscription_checkouts').findOne({ orderId: txnid });
+          if (checkout) {
+            const validMatch =
+              checkout.shopId === shopId &&
+              checkout.planId === planId &&
+              checkout.billingCycle === billingCycle &&
+              paidAmountRupees >= (checkout.expectedAmountRupees - 0.01);
+            if (!validMatch) {
+              request.log.warn({ txnid, shopId, planId, paidAmountRupees }, 'Subscription redirect validation mismatch');
+              return reply.redirect(`/vendor?upgrade=failed`);
+            }
+          }
           await upgradeShopSubscription({
             db,
             shopId,
             planId,
             billingCycle,
-            paymentTxnId: eventId
+            paymentTxnId: eventId,
+            checkoutOrderId: txnid,
+            paidAmountRupees: Number.isFinite(paidAmountRupees) && paidAmountRupees > 0 ? paidAmountRupees : undefined
           });
         }
         return reply.redirect(`/vendor?upgrade=success&plan=${encodeURIComponent(planId)}`);

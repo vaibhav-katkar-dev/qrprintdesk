@@ -68,8 +68,37 @@ export interface BillingHistoryEntry {
   billingCycle: 'monthly' | 'yearly';
   amountRupees: number;
   expiryDate?: Date;
+  validUntil?: Date;
   status: 'ACTIVE' | 'PAID' | 'TRIAL';
   txnId?: string;
+  checkoutOrderId?: string;
+}
+
+export type BillingCyclePolicy = 'both' | 'yearly_only' | 'monthly_only';
+
+export interface BillingPolicyConfig {
+  allowedBillingCycles: BillingCyclePolicy;
+  defaultBillingCycle: 'monthly' | 'yearly';
+}
+
+export interface PlanPricingConfig {
+  id: 'FREE' | 'STARTER' | 'GROWTH' | 'ENTERPRISE';
+  name: string;
+  monthlyPriceRupees: number;
+  monthlyDiscountPriceRupees: number | null;
+  yearlyPriceRupees: number;
+  yearlyDiscountPriceRupees: number | null;
+  monthlyOrderLimit: number;
+  features: string[];
+  popular?: boolean;
+  enabled?: boolean;
+}
+
+export interface PlatformSubscriptionConfig {
+  _id: string;
+  billingPolicy: BillingPolicyConfig;
+  plans: Record<string, PlanPricingConfig>;
+  updatedAt: Date;
 }
 
 export interface VendorSubscription {
@@ -95,6 +124,14 @@ export interface ShopDocument {
   pinHash: string;
   googleId?: string;
   avatarUrl?: string;
+  contactPhone?: string;
+  storePhotoDataUrl?: string;
+  location?: {
+    lat?: number;
+    lng?: number;
+    mapsUrl?: string;
+    address?: string;
+  } | null;
   subscription?: VendorSubscription;
   pricing: {
     bwPerPagePaise: number;

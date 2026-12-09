@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { authenticateAgent, authenticateShop } from '../services/auth.js';
 import { createEasySplitVendor, updateEasySplitVendor } from '../services/cashfree.js';
-import { getShopSubscription, VENDOR_PLANS } from '../services/subscription.js';
+import { ACTIVE_ORDER_STATUSES, getPlatformSubscriptionConfig, getShopSubscription } from '../services/subscription.js';
 import { createPayUCheckoutParams } from '../services/payu.js';
 import { ShopDocument, OrderDocument, JobDocument, SettlementDocument, LedgerDocument } from '../types.js';
 
@@ -57,6 +57,24 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     return null;
   }
 
+  // Helper to get YYYY-MM-DD in server local timezone
+  function getLocalDateKey(d: Date): string {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  // Public Plan Catalog & Billing Cycle Policy (non-sensitive, DB-backed)
+  fastify.get('/plans/public', async (_request, reply) => {
+    const cfg = await getPlatformSubscriptionConfig(db);
+    return reply.send({
+      billingPolicy: cfg.billingPolicy,
+      plans: cfg.plans,
+      updatedAt: cfg.updatedAt
+    });
+  });
+
   // GET /api/vendor/dashboard
   fastify.get('/vendor/dashboard', async (request, reply) => {
     const auth = await getAuthenticatedShop(request, reply);
@@ -66,24 +84,27 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
 
-    const [totalOrders, todayOrders, pendingJobs, completedJobs, failedJobs, rejectedJobs] = await Promise.all([
-      db.collection<OrderDocument>('orders').countDocuments({ shopId }),
+    const activeStatuses = [...ACTIVE_ORDER_STATUSES];
+    const [totalOrders, todayOrders, activeTodayOrders, pendingJobs, completedJobs, failedJobs, rejectedJobs, subInfo] = await Promise.all([
+      db.collection<OrderDocument>('orders').countDocuments({ shopId, status: { $in: activeStatuses } }),
       db.collection<OrderDocument>('orders').countDocuments({ shopId, createdAt: { $gte: todayStart } }),
+      db.collection<OrderDocument>('orders').countDocuments({ shopId, createdAt: { $gte: todayStart }, status: { $in: activeStatuses } }),
       db.collection<JobDocument>('jobs').countDocuments({ shopId, status: { $in: ['QUEUED', 'DOWNLOADING', 'PRINT_SUBMITTED'] } }),
       db.collection<JobDocument>('jobs').countDocuments({ shopId, status: 'COMPLETED', createdAt: { $gte: todayStart } }),
       db.collection<JobDocument>('jobs').countDocuments({ shopId, status: 'FAILED', createdAt: { $gte: todayStart } }),
       db.collection<JobDocument>('jobs').countDocuments({ shopId, status: 'REJECTED', createdAt: { $gte: todayStart } }),
+      getShopSubscription(db, shopId)
     ]);
 
     // Show full 100% order revenue (counter cash / direct UPI — no online commission cut)
     const revenueResult = await db.collection<OrderDocument>('orders').aggregate([
-      { $match: { shopId, status: { $in: ['PAID', 'QUEUED', 'DOWNLOADING', 'PRINT_SUBMITTED', 'COMPLETED'] }, createdAt: { $gte: todayStart } } },
+      { $match: { shopId, status: { $in: activeStatuses }, createdAt: { $gte: todayStart } } },
       { $group: { _id: null, total: { $sum: '$pricing.amountPaise' } } }
     ]).toArray();
     const revenueToday = revenueResult[0]?.total ?? 0;
 
     const totalRevenueResult = await db.collection<OrderDocument>('orders').aggregate([
-      { $match: { shopId, status: { $in: ['PAID', 'QUEUED', 'DOWNLOADING', 'PRINT_SUBMITTED', 'COMPLETED'] } } },
+      { $match: { shopId, status: { $in: activeStatuses } } },
       { $group: { _id: null, total: { $sum: '$pricing.amountPaise' } } }
     ]).toArray();
     const totalRevenue = totalRevenueResult[0]?.total ?? 0;
@@ -93,6 +114,9 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
         name: shop.name,
         slug: shop.slug,
         ownerEmail: shop.ownerEmail,
+        contactPhone: shop.contactPhone || '',
+        storePhotoDataUrl: shop.storePhotoDataUrl || '',
+        location: shop.location || null,
         pricing: shop.pricing,
         printOptions: shop.printOptions ?? DEFAULT_PRINT_OPTIONS,
         requireCustomerName: shop.requireCustomerName ?? false,
@@ -102,7 +126,8 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       },
       stats: {
         totalOrders,
-        todayOrders,
+        todayOrders: activeTodayOrders,
+        allTodayOrdersCreated: todayOrders,
         pendingJobs,
         completedTodayJobs: completedJobs,
         failedTodayJobs: failedJobs,
@@ -111,6 +136,18 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
         revenueTodayRupees: (revenueToday / 100).toFixed(2),
         totalRevenuePaise: totalRevenue,
         totalRevenueRupees: (totalRevenue / 100).toFixed(2)
+      },
+      subscription: {
+        plan: subInfo.subscription.plan,
+        planName: subInfo.planConfig.name,
+        status: subInfo.subscription.status,
+        billingCycle: subInfo.subscription.billingCycle,
+        ordersThisMonth: subInfo.subscription.ordersThisMonth,
+        monthlyOrderLimit: subInfo.planConfig.monthlyOrderLimit,
+        remainingOrders: subInfo.remainingOrders,
+        usagePercent: subInfo.usagePercent,
+        daysRemaining: subInfo.daysRemaining,
+        expiryDate: subInfo.subscription.expiryDate
       }
     });
   });
@@ -331,6 +368,14 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     Body: {
       shopName?: string;
       shopSlug?: string;
+      contactPhone?: string;
+      storePhotoDataUrl?: string;
+      location?: {
+        lat?: number;
+        lng?: number;
+        mapsUrl?: string;
+        address?: string;
+      } | null;
       bwPerPagePaise?: number;
       colorPerPagePaise?: number;
       duplexDiscountPaise?: number;
@@ -358,10 +403,41 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     if (!auth) return;
     const { shopId, shop } = auth;
 
-    const { shopName, shopSlug, bwPerPagePaise, colorPerPagePaise, duplexDiscountPaise, requireCustomerName, payAtCounter, enableOnlinePayment, printOptions } = request.body || {};
+    const { shopName, shopSlug, contactPhone, storePhotoDataUrl, location, bwPerPagePaise, colorPerPagePaise, duplexDiscountPaise, requireCustomerName, payAtCounter, enableOnlinePayment, printOptions } = request.body || {};
     const update: any = { updatedAt: new Date() };
 
     if (shopName) update.name = shopName.trim().slice(0, 80);
+
+    if (typeof contactPhone === 'string') {
+      update.contactPhone = contactPhone.trim().slice(0, 20);
+    }
+
+    if (typeof storePhotoDataUrl === 'string') {
+      if (storePhotoDataUrl === '') {
+        update.storePhotoDataUrl = '';
+      } else if (/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(storePhotoDataUrl) && storePhotoDataUrl.length <= 650000) {
+        update.storePhotoDataUrl = storePhotoDataUrl;
+      } else if (storePhotoDataUrl.length > 650000) {
+        return reply.code(400).send({ error: 'Store photo is too large (max ~450 KB after compression).' });
+      }
+    }
+
+    if (location && typeof location === 'object') {
+      const lat = typeof location.lat === 'number' && Number.isFinite(location.lat) ? location.lat : undefined;
+      const lng = typeof location.lng === 'number' && Number.isFinite(location.lng) ? location.lng : undefined;
+      const mapsUrl = typeof location.mapsUrl === 'string' && /^https?:\/\//i.test(location.mapsUrl.trim())
+        ? location.mapsUrl.trim().slice(0, 500)
+        : (lat !== undefined && lng !== undefined ? `https://maps.google.com/?q=${lat},${lng}` : '');
+      const address = typeof location.address === 'string' ? location.address.trim().slice(0, 200) : '';
+      update.location = {
+        ...(lat !== undefined ? { lat } : {}),
+        ...(lng !== undefined ? { lng } : {}),
+        mapsUrl,
+        address
+      };
+    } else if (location === null) {
+      update.location = null;
+    }
 
     if (shopSlug && typeof shopSlug === 'string') {
       const cleanSlug = shopSlug.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
@@ -408,10 +484,13 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       shop: {
         name: updated!.name,
         slug: updated!.slug,
+        contactPhone: updated!.contactPhone || '',
+        storePhotoDataUrl: updated!.storePhotoDataUrl || '',
+        location: updated!.location || null,
         pricing: updated!.pricing,
         printOptions: updated!.printOptions ?? DEFAULT_PRINT_OPTIONS,
         requireCustomerName: updated!.requireCustomerName ?? false,
-        payAtCounter: updated!.payAtCounter ?? false,
+        payAtCounter: updated!.payAtCounter ?? true,
       }
     });
   });
@@ -833,7 +912,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       .find({ shopId, createdAt: { $gte: startDate } })
       .toArray();
 
-    const paidOrders = orders.filter(o => ['PAID', 'QUEUED', 'DOWNLOADING', 'PRINT_SUBMITTED', 'COMPLETED'].includes(o.status));
+    const paidOrders = orders.filter(o => (ACTIVE_ORDER_STATUSES as readonly string[]).includes(o.status));
     const totalGrossPaise = paidOrders.reduce((sum, o) => sum + (o.pricing?.amountPaise || 0), 0);
     const totalVendorPaise = paidOrders.reduce((sum, o) => sum + (o.pricing?.vendorSharePaise || 0), 0);
     const totalPlatformPaise = paidOrders.reduce((sum, o) => sum + (o.pricing?.platformFeePaise || 0), 0);
@@ -951,20 +1030,20 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       .find({
         shopId,
         createdAt: { $gte: sevenDaysAgo },
-        status: { $in: ['PAID', 'QUEUED', 'DOWNLOADING', 'PRINT_SUBMITTED', 'COMPLETED'] }
+        status: { $in: [...ACTIVE_ORDER_STATUSES] }
       })
       .toArray();
 
     const dailyMap: Record<string, { date: string; orders: number; grossPaise: number; vendorPaise: number; totalPages: number }> = {};
     for (let i = 0; i < 7; i++) {
       const d = new Date(sevenDaysAgo.getTime() + i * 24 * 60 * 60 * 1000);
-      const key = d.toISOString().split('T')[0];
+      const key = getLocalDateKey(d);
       const displayDate = d.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
       dailyMap[key] = { date: displayDate, orders: 0, grossPaise: 0, vendorPaise: 0, totalPages: 0 };
     }
 
     for (const o of recentOrders) {
-      const key = o.createdAt.toISOString().split('T')[0];
+      const key = getLocalDateKey(new Date(o.createdAt));
       if (dailyMap[key]) {
         dailyMap[key].orders++;
         dailyMap[key].grossPaise += o.pricing?.amountPaise || 0;
@@ -1053,7 +1132,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
 
     // Always recompute current month from live orders and upsert
     const curOrders = await db.collection<OrderDocument>('orders')
-      .find({ shopId, createdAt: { $gte: monthStart }, status: { $in: ['PAID', 'QUEUED', 'DOWNLOADING', 'PRINT_SUBMITTED', 'COMPLETED'] } })
+      .find({ shopId, createdAt: { $gte: monthStart }, status: { $in: [...ACTIVE_ORDER_STATUSES] } })
       .toArray();
 
     let curGross = 0, curVendor = 0, curBw = 0, curColor = 0, curPages = 0;
@@ -1177,6 +1256,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     return reply.send({
       subscription: subInfo.subscription,
       planConfig: subInfo.planConfig,
+      billingPolicy: subInfo.billingPolicy,
       usagePercent: subInfo.usagePercent,
       remainingOrders: subInfo.remainingOrders,
       daysRemaining: subInfo.daysRemaining,
@@ -1186,7 +1266,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       canPrint: subInfo.canPrint,
       totalBilledRupees: subInfo.totalBilledRupees,
       billingHistory: subInfo.billingHistory,
-      plans: VENDOR_PLANS
+      plans: subInfo.plans
     });
   });
 
@@ -1197,17 +1277,55 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     const auth = await getAuthenticatedShop(request, reply);
     if (!auth) return;
 
-    const { planId, billingCycle = 'monthly' } = request.body || {};
-    const targetPlan = VENDOR_PLANS[planId];
-    if (!targetPlan || String(planId) === 'FREE') {
-      return reply.code(400).send({ error: 'Please select a valid paid upgrade plan (STARTER, GROWTH, or ENTERPRISE)' });
+    const platformCfg = await getPlatformSubscriptionConfig(db);
+    const { allowedBillingCycles, defaultBillingCycle } = platformCfg.billingPolicy;
+
+    const rawPlanId = String(request.body?.planId || '').toUpperCase().trim();
+    const targetPlan = platformCfg.plans[rawPlanId];
+    if (!targetPlan || rawPlanId === 'FREE' || targetPlan.enabled === false) {
+      return reply.code(400).send({ error: 'Selected plan is unavailable for purchase.' });
     }
 
-    const priceRupees = billingCycle === 'yearly' ? targetPlan.yearlyPriceRupees : targetPlan.monthlyPriceRupees;
-    const amountPaise = priceRupees * 100;
+    const requestedCycle = String(request.body?.billingCycle || defaultBillingCycle || 'monthly').toLowerCase().trim();
+    if (requestedCycle !== 'monthly' && requestedCycle !== 'yearly') {
+      return reply.code(400).send({ error: 'Invalid billing cycle. Choose monthly or yearly.' });
+    }
+
+    // Server-side policy enforcement (prevents client bypass when admin restricts to yearly-only or monthly-only)
+    if (allowedBillingCycles === 'yearly_only' && requestedCycle !== 'yearly') {
+      return reply.code(400).send({
+        error: 'Monthly billing is currently disabled. Only yearly plans are available for purchase.'
+      });
+    }
+    if (allowedBillingCycles === 'monthly_only' && requestedCycle !== 'monthly') {
+      return reply.code(400).send({
+        error: 'Yearly billing is currently disabled. Only monthly plans are available for purchase.'
+      });
+    }
+
+    const billingCycle: 'monthly' | 'yearly' = requestedCycle;
+    const priceRupees = billingCycle === 'yearly'
+      ? targetPlan.effectiveYearlyPriceRupees
+      : targetPlan.effectiveMonthlyPriceRupees;
+
+    if (!Number.isFinite(priceRupees) || priceRupees <= 0) {
+      return reply.code(400).send({ error: 'Invalid server plan pricing configured.' });
+    }
+
+    const amountPaise = Math.round(priceRupees * 100);
     const orderId = `sub_${auth.shop.slug.slice(0, 10)}_${Date.now()}`;
 
     try {
+      await db.collection('subscription_checkouts').insertOne({
+        orderId,
+        shopId: auth.shopId.toString(),
+        planId: rawPlanId,
+        billingCycle,
+        expectedAmountRupees: priceRupees,
+        status: 'PENDING',
+        createdAt: new Date()
+      });
+
       const payuParams = createPayUCheckoutParams({
         orderId,
         amountPaise,
@@ -1216,7 +1334,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
         shopSlug: auth.shop.slug,
         udf1: auth.shop.slug,
         udf2: 'SUBSCRIPTION_UPGRADE',
-        udf3: planId,
+        udf3: rawPlanId,
         udf4: billingCycle,
         udf5: auth.shopId.toString()
       });
@@ -1224,7 +1342,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       return reply.send({
         success: true,
         orderId,
-        planId,
+        planId: rawPlanId,
         planName: targetPlan.name,
         billingCycle,
         amountRupees: priceRupees,

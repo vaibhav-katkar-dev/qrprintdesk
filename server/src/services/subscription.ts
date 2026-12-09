@@ -1,23 +1,46 @@
 import { Db, ObjectId } from 'mongodb';
-import { BillingHistoryEntry, ShopDocument, VendorSubscription } from '../types.js';
+import {
+  BillingCyclePolicy,
+  BillingHistoryEntry,
+  BillingPolicyConfig,
+  PlanPricingConfig,
+  PlatformSubscriptionConfig,
+  ShopDocument,
+  VendorSubscription
+} from '../types.js';
 
-export interface PlanConfig {
-  id: 'FREE' | 'STARTER' | 'GROWTH' | 'ENTERPRISE';
-  name: string;
-  monthlyPriceRupees: number;
-  yearlyPriceRupees: number;
-  monthlyOrderLimit: number;
-  features: string[];
-  popular?: boolean;
+export interface PlanConfig extends PlanPricingConfig {
+  effectiveMonthlyPriceRupees: number;
+  effectiveYearlyPriceRupees: number;
+  monthlyDiscountPercent: number;
+  yearlyDiscountPercent: number;
+  annualSavingsVsMonthlyPercent: number;
 }
 
-export const VENDOR_PLANS: Record<string, PlanConfig> = {
+export const ACTIVE_ORDER_STATUSES = [
+  'PAY_AT_COUNTER_PENDING',
+  'PAID',
+  'QUEUED',
+  'DOWNLOADING',
+  'PRINT_SUBMITTED',
+  'COMPLETED'
+] as const;
+
+export const DEFAULT_BILLING_POLICY: BillingPolicyConfig = {
+  allowedBillingCycles: 'both',
+  defaultBillingCycle: 'monthly'
+};
+
+export const VENDOR_PLANS: Record<string, PlanPricingConfig> = {
   FREE: {
     id: 'FREE',
     name: 'Free Starter Trial',
     monthlyPriceRupees: 0,
+    monthlyDiscountPriceRupees: null,
     yearlyPriceRupees: 0,
+    yearlyDiscountPriceRupees: null,
     monthlyOrderLimit: 100,
+    enabled: true,
     features: [
       'Up to 100 orders / month',
       '1 Windows Desktop Print Station',
@@ -31,8 +54,11 @@ export const VENDOR_PLANS: Record<string, PlanConfig> = {
     id: 'STARTER',
     name: 'Starter Xerox',
     monthlyPriceRupees: 149,
+    monthlyDiscountPriceRupees: null,
     yearlyPriceRupees: 1299,
+    yearlyDiscountPriceRupees: null,
     monthlyOrderLimit: 500,
+    enabled: true,
     features: [
       'Up to 500 orders / month',
       'Automated FIFO print spooling',
@@ -45,9 +71,12 @@ export const VENDOR_PLANS: Record<string, PlanConfig> = {
     id: 'GROWTH',
     name: 'Growth Shop',
     monthlyPriceRupees: 349,
+    monthlyDiscountPriceRupees: null,
     yearlyPriceRupees: 2999,
+    yearlyDiscountPriceRupees: null,
     monthlyOrderLimit: 1500,
     popular: true,
+    enabled: true,
     features: [
       'Up to 1,500 orders / month',
       'Real-time rush hour & sales analytics',
@@ -61,8 +90,11 @@ export const VENDOR_PLANS: Record<string, PlanConfig> = {
     id: 'ENTERPRISE',
     name: 'High-Volume Pro',
     monthlyPriceRupees: 699,
+    monthlyDiscountPriceRupees: null,
     yearlyPriceRupees: 5999,
+    yearlyDiscountPriceRupees: null,
     monthlyOrderLimit: 999999,
+    enabled: true,
     features: [
       'Unlimited orders / month',
       'Per-job Windows printer routing',
@@ -73,6 +105,122 @@ export const VENDOR_PLANS: Record<string, PlanConfig> = {
     ]
   }
 };
+
+export function resolvePlanPricing(raw: PlanPricingConfig): PlanConfig {
+  const mRegular = Math.max(0, Number(raw.monthlyPriceRupees) || 0);
+  const mDisc =
+    raw.monthlyDiscountPriceRupees !== null &&
+    raw.monthlyDiscountPriceRupees !== undefined &&
+    Number(raw.monthlyDiscountPriceRupees) > 0 &&
+    Number(raw.monthlyDiscountPriceRupees) < mRegular
+      ? Number(raw.monthlyDiscountPriceRupees)
+      : null;
+
+  const yRegular = Math.max(0, Number(raw.yearlyPriceRupees) || 0);
+  const yDisc =
+    raw.yearlyDiscountPriceRupees !== null &&
+    raw.yearlyDiscountPriceRupees !== undefined &&
+    Number(raw.yearlyDiscountPriceRupees) > 0 &&
+    Number(raw.yearlyDiscountPriceRupees) < yRegular
+      ? Number(raw.yearlyDiscountPriceRupees)
+      : null;
+
+  const effectiveMonthlyPriceRupees = mDisc !== null ? mDisc : mRegular;
+  const effectiveYearlyPriceRupees = yDisc !== null ? yDisc : yRegular;
+
+  const monthlyDiscountPercent =
+    mDisc !== null && mRegular > 0
+      ? Math.round(((mRegular - mDisc) / mRegular) * 100)
+      : 0;
+
+  const yearlyDiscountPercent =
+    yDisc !== null && yRegular > 0
+      ? Math.round(((yRegular - yDisc) / yRegular) * 100)
+      : 0;
+
+  const annualFullCost = effectiveMonthlyPriceRupees * 12;
+  const annualSavingsVsMonthlyPercent =
+    annualFullCost > 0 && effectiveYearlyPriceRupees < annualFullCost
+      ? Math.round(((annualFullCost - effectiveYearlyPriceRupees) / annualFullCost) * 100)
+      : 0;
+
+  return {
+    ...raw,
+    monthlyPriceRupees: mRegular,
+    monthlyDiscountPriceRupees: mDisc,
+    yearlyPriceRupees: yRegular,
+    yearlyDiscountPriceRupees: yDisc,
+    monthlyOrderLimit: Math.max(1, Math.round(Number(raw.monthlyOrderLimit) || 100)),
+    enabled: raw.id === 'FREE' ? true : raw.enabled !== false,
+    effectiveMonthlyPriceRupees,
+    effectiveYearlyPriceRupees,
+    monthlyDiscountPercent,
+    yearlyDiscountPercent,
+    annualSavingsVsMonthlyPercent
+  };
+}
+
+function normalizeBillingPolicy(raw?: Partial<BillingPolicyConfig>): BillingPolicyConfig {
+  const allowed: BillingCyclePolicy =
+    raw?.allowedBillingCycles === 'yearly_only' || raw?.allowedBillingCycles === 'monthly_only'
+      ? raw.allowedBillingCycles
+      : 'both';
+  let def: 'monthly' | 'yearly' = raw?.defaultBillingCycle === 'yearly' ? 'yearly' : 'monthly';
+  if (allowed === 'yearly_only') def = 'yearly';
+  if (allowed === 'monthly_only') def = 'monthly';
+  return {
+    allowedBillingCycles: allowed,
+    defaultBillingCycle: def
+  };
+}
+
+/**
+ * Load platform-wide plan catalog & billing cycle policy from MongoDB (with safe defaults).
+ */
+export async function getPlatformSubscriptionConfig(db: Db): Promise<{
+  billingPolicy: BillingPolicyConfig;
+  plans: Record<string, PlanConfig>;
+  updatedAt: Date | null;
+}> {
+  const doc = await db.collection<PlatformSubscriptionConfig>('platform_settings').findOne({
+    _id: 'subscription_config'
+  });
+
+  const billingPolicy = normalizeBillingPolicy(doc?.billingPolicy);
+  const plans: Record<string, PlanConfig> = {};
+
+  for (const key of ['FREE', 'STARTER', 'GROWTH', 'ENTERPRISE'] as const) {
+    const base = VENDOR_PLANS[key];
+    const override = doc?.plans?.[key];
+    const merged: PlanPricingConfig = override
+      ? {
+          id: key,
+          name: typeof override.name === 'string' && override.name.trim() ? override.name.trim().slice(0, 60) : base.name,
+          monthlyPriceRupees: override.monthlyPriceRupees ?? base.monthlyPriceRupees,
+          monthlyDiscountPriceRupees:
+            override.monthlyDiscountPriceRupees === undefined
+              ? base.monthlyDiscountPriceRupees
+              : override.monthlyDiscountPriceRupees,
+          yearlyPriceRupees: override.yearlyPriceRupees ?? base.yearlyPriceRupees,
+          yearlyDiscountPriceRupees:
+            override.yearlyDiscountPriceRupees === undefined
+              ? base.yearlyDiscountPriceRupees
+              : override.yearlyDiscountPriceRupees,
+          monthlyOrderLimit: override.monthlyOrderLimit ?? base.monthlyOrderLimit,
+          features: Array.isArray(override.features) && override.features.length > 0 ? override.features : base.features,
+          popular: typeof override.popular === 'boolean' ? override.popular : base.popular,
+          enabled: key === 'FREE' ? true : (typeof override.enabled === 'boolean' ? override.enabled : true)
+        }
+      : base;
+    plans[key] = resolvePlanPricing(merged);
+  }
+
+  return {
+    billingPolicy,
+    plans,
+    updatedAt: doc?.updatedAt || null
+  };
+}
 
 /**
  * Get current year-month string, e.g. "2026-11"
@@ -86,10 +234,13 @@ function getCurrentMonthStr(): string {
 
 /**
  * Retrieve or initialize shop subscription with automated monthly order reset
+ * and authoritative server-side order counting from MongoDB.
  */
 export async function getShopSubscription(db: Db, shopId: ObjectId | string): Promise<{
   subscription: VendorSubscription;
   planConfig: PlanConfig;
+  billingPolicy: BillingPolicyConfig;
+  plans: Record<string, PlanConfig>;
   usagePercent: number;
   remainingOrders: number;
   daysRemaining: number;
@@ -101,23 +252,27 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
   billingHistory: BillingHistoryEntry[];
 }> {
   const sId = typeof shopId === 'string' ? new ObjectId(shopId) : shopId;
-  const shop = await db.collection<ShopDocument>('shops').findOne({ _id: sId });
+  const [shop, platformCfg] = await Promise.all([
+    db.collection<ShopDocument>('shops').findOne({ _id: sId }),
+    getPlatformSubscriptionConfig(db)
+  ]);
 
   const now = new Date();
   const currentMonthStr = getCurrentMonthStr();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
 
   let sub: VendorSubscription;
 
   if (!shop?.subscription) {
-    // Default initial Free Trial plan
     const exp = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+    const freePlan = platformCfg.plans.FREE;
     sub = {
       plan: 'FREE',
       billingCycle: 'monthly',
       status: 'TRIAL',
       startDate: now,
-      expiryDate: exp, // 1 year free trial
-      monthlyOrderLimit: 100,
+      expiryDate: exp,
+      monthlyOrderLimit: freePlan.monthlyOrderLimit,
       ordersThisMonth: 0,
       lastResetMonth: currentMonthStr,
       graceOrdersAllowed: 10,
@@ -126,10 +281,11 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
           id: `trial_${now.getTime()}`,
           date: now,
           plan: 'FREE',
-          planName: VENDOR_PLANS.FREE.name,
+          planName: freePlan.name,
           billingCycle: 'monthly',
           amountRupees: 0,
           expiryDate: exp,
+          validUntil: exp,
           status: 'TRIAL'
         }
       ]
@@ -142,7 +298,7 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
   } else {
     sub = { ...shop.subscription };
 
-    // Check for monthly rollover reset
+    // Monthly rollover reset
     if (sub.lastResetMonth !== currentMonthStr) {
       sub.ordersThisMonth = 0;
       sub.lastResetMonth = currentMonthStr;
@@ -160,8 +316,33 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
     }
   }
 
-  const planConfig = VENDOR_PLANS[sub.plan] || VENDOR_PLANS.FREE;
-  const limit = sub.monthlyOrderLimit || planConfig.monthlyOrderLimit;
+  const planConfig = platformCfg.plans[sub.plan] || platformCfg.plans.FREE;
+
+  // Keep limit synced with latest plan config from DB unless shop has a higher custom override
+  const effectiveLimit = planConfig.monthlyOrderLimit || sub.monthlyOrderLimit;
+  sub.monthlyOrderLimit = effectiveLimit;
+
+  // Count authoritative live server orders for this billing period / month
+  // If shop upgraded inside this calendar month, count since upgrade timestamp
+  const upgradeDate = sub.lastUpgradeDate ? new Date(sub.lastUpgradeDate) : null;
+  const periodStart = upgradeDate && upgradeDate > monthStart ? upgradeDate : monthStart;
+
+  const liveOrdersCount = await db.collection('orders').countDocuments({
+    shopId: sId,
+    createdAt: { $gte: periodStart },
+    status: { $in: [...ACTIVE_ORDER_STATUSES] }
+  });
+
+  // Persist synced count on server if orders collection has records or drifted
+  if (liveOrdersCount !== sub.ordersThisMonth && (liveOrdersCount > 0 || (sub.ordersThisMonth || 0) > 0)) {
+    sub.ordersThisMonth = liveOrdersCount;
+    await db.collection<ShopDocument>('shops').updateOne(
+      { _id: sId },
+      { $set: { 'subscription.ordersThisMonth': liveOrdersCount, 'subscription.monthlyOrderLimit': effectiveLimit } }
+    );
+  }
+
+  const limit = effectiveLimit;
   const used = sub.ordersThisMonth || 0;
   const grace = sub.graceOrdersAllowed ?? 10;
 
@@ -169,12 +350,12 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
   const remainingOrders = limit >= 999999 ? 999999 : Math.max(0, limit - used);
   const expMs = sub.expiryDate ? new Date(sub.expiryDate).getTime() : now.getTime();
   const daysRemaining = Math.max(0, Math.ceil((expMs - now.getTime()) / (24 * 60 * 60 * 1000)));
-  const isNearLimit = used >= Math.floor(limit * 0.8) && used < limit;
-  const isLimitReached = used >= limit;
-  const graceRemaining = Math.max(0, limit + grace - used);
-  const canPrint = used < limit + grace;
+  const isNearLimit = limit < 999999 && used >= Math.floor(limit * 0.8) && used < limit;
+  const isLimitReached = limit < 999999 && used >= limit;
+  const graceRemaining = limit >= 999999 ? 999999 : Math.max(0, limit + grace - used);
+  const canPrint = limit >= 999999 || used < limit + grace;
 
-  const billingHistory: BillingHistoryEntry[] = (Array.isArray(sub.history) && sub.history.length > 0)
+  const rawHistory: BillingHistoryEntry[] = (Array.isArray(sub.history) && sub.history.length > 0)
     ? [...sub.history].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
     : [{
         id: sub.lastPaymentTxnId || `init_${sub.plan.toLowerCase()}`,
@@ -182,17 +363,27 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
         plan: sub.plan,
         planName: planConfig.name,
         billingCycle: sub.billingCycle || 'monthly',
-        amountRupees: sub.plan === 'FREE' ? 0 : (sub.billingCycle === 'yearly' ? planConfig.yearlyPriceRupees : planConfig.monthlyPriceRupees),
+        amountRupees: sub.plan === 'FREE' ? 0 : (sub.billingCycle === 'yearly' ? planConfig.effectiveYearlyPriceRupees : planConfig.effectiveMonthlyPriceRupees),
         expiryDate: sub.expiryDate,
+        validUntil: sub.expiryDate,
         status: sub.status === 'TRIAL' ? 'TRIAL' : 'PAID',
         txnId: sub.lastPaymentTxnId
       }];
+
+  // Normalize so every client field (`validUntil` & `expiryDate`) is populated consistently
+  const billingHistory: BillingHistoryEntry[] = rawHistory.map((h) => ({
+    ...h,
+    expiryDate: h.expiryDate || h.validUntil,
+    validUntil: h.validUntil || h.expiryDate
+  }));
 
   const totalBilledRupees = billingHistory.reduce((sum, item) => sum + (Number(item.amountRupees) || 0), 0);
 
   return {
     subscription: sub,
     planConfig,
+    billingPolicy: platformCfg.billingPolicy,
+    plans: platformCfg.plans,
     usagePercent,
     remainingOrders,
     daysRemaining,
@@ -222,7 +413,7 @@ export async function incrementShopOrderCount(db: Db, shopId: ObjectId | string)
 }
 
 /**
- * Upgrade shop subscription upon successful payment
+ * Upgrade shop subscription upon verified payment (idempotent by paymentTxnId / checkoutOrderId)
  */
 export async function upgradeShopSubscription(params: {
   db: Db;
@@ -230,13 +421,31 @@ export async function upgradeShopSubscription(params: {
   planId: 'STARTER' | 'GROWTH' | 'ENTERPRISE';
   billingCycle: 'monthly' | 'yearly';
   paymentTxnId: string;
+  checkoutOrderId?: string;
+  paidAmountRupees?: number;
 }): Promise<VendorSubscription> {
-  const { db, planId, billingCycle, paymentTxnId } = params;
+  const { db, planId, billingCycle, paymentTxnId, checkoutOrderId, paidAmountRupees } = params;
   const sId = typeof params.shopId === 'string' ? new ObjectId(params.shopId) : params.shopId;
 
-  const plan = VENDOR_PLANS[planId];
-  if (!plan) {
+  const [platformCfg, shopDoc] = await Promise.all([
+    getPlatformSubscriptionConfig(db),
+    db.collection<ShopDocument>('shops').findOne({ _id: sId })
+  ]);
+
+  const plan = platformCfg.plans[planId];
+  if (!plan || planId === ('FREE' as any)) {
     throw new Error(`Invalid plan ID: ${planId}`);
+  }
+
+  const existingHistory = Array.isArray(shopDoc?.subscription?.history) ? shopDoc!.subscription!.history! : [];
+
+  // Idempotency guard: prevent duplicate billing history entries or repeated upgrades from webhook + redirect replay
+  const alreadyRecorded = existingHistory.some((h) =>
+    (paymentTxnId && (h.txnId === paymentTxnId || h.id === paymentTxnId)) ||
+    (checkoutOrderId && h.checkoutOrderId === checkoutOrderId)
+  );
+  if (alreadyRecorded && shopDoc?.subscription) {
+    return shopDoc.subscription;
   }
 
   const now = new Date();
@@ -244,20 +453,21 @@ export async function upgradeShopSubscription(params: {
   const expiryDate = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
   const currentMonthStr = getCurrentMonthStr();
 
-  const shopDoc = await db.collection<ShopDocument>('shops').findOne({ _id: sId });
-  const existingHistory = Array.isArray(shopDoc?.subscription?.history) ? shopDoc.subscription!.history! : [];
-  const priceRupees = billingCycle === 'yearly' ? plan.yearlyPriceRupees : plan.monthlyPriceRupees;
+  const serverPrice = billingCycle === 'yearly' ? plan.effectiveYearlyPriceRupees : plan.effectiveMonthlyPriceRupees;
+  const priceRupees = typeof paidAmountRupees === 'number' && paidAmountRupees > 0 ? paidAmountRupees : serverPrice;
 
   const historyEntry: BillingHistoryEntry = {
-    id: paymentTxnId || `sub_${now.getTime()}`,
+    id: paymentTxnId || checkoutOrderId || `sub_${now.getTime()}`,
     date: now,
     plan: planId,
     planName: plan.name,
     billingCycle,
     amountRupees: priceRupees,
     expiryDate,
+    validUntil: expiryDate,
     status: 'PAID',
-    txnId: paymentTxnId
+    txnId: paymentTxnId,
+    ...(checkoutOrderId ? { checkoutOrderId } : {})
   };
 
   const newSub: VendorSubscription = {
@@ -267,7 +477,7 @@ export async function upgradeShopSubscription(params: {
     startDate: now,
     expiryDate,
     monthlyOrderLimit: plan.monthlyOrderLimit,
-    ordersThisMonth: 0, // Fresh count on upgrade
+    ordersThisMonth: 0,
     lastResetMonth: currentMonthStr,
     graceOrdersAllowed: 25,
     lastUpgradeDate: now,
@@ -284,6 +494,13 @@ export async function upgradeShopSubscription(params: {
       }
     }
   );
+
+  if (checkoutOrderId) {
+    await db.collection('subscription_checkouts').updateOne(
+      { orderId: checkoutOrderId },
+      { $set: { status: 'COMPLETED', completedAt: now, paymentTxnId } }
+    );
+  }
 
   return newSub;
 }

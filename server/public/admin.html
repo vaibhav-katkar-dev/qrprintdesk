@@ -89,7 +89,8 @@
       <span style="font-size:11px;color:#94a3b8;letter-spacing:1px;text-transform:uppercase;font-weight:600;">Secured Admin</span>
     </div>
     <div class="nav-item active" onclick="switchTab('overview')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:8px;vertical-align:-2px;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>Overview</div>
-    <div class="nav-item" onclick="switchTab('vendors')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:8px;vertical-align:-2px;"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>Vendors &amp; Easy Split</div>
+    <div class="nav-item" onclick="switchTab('plans')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:8px;vertical-align:-2px;"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>Plans &amp; Pricing</div>
+    <div class="nav-item" onclick="switchTab('vendors')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:8px;vertical-align:-2px;"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>Vendors &amp; Quotas</div>
     <div class="nav-item" onclick="switchTab('payments')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:8px;vertical-align:-2px;"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Payment Tracking</div>
     <div class="nav-item" onclick="switchTab('settlements')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:8px;vertical-align:-2px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>Settlements &amp; Ledger</div>
     <div class="nav-item" onclick="switchTab('transfers')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:8px;vertical-align:-2px;"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>On-Demand Transfers</div>
@@ -154,11 +155,46 @@
         </div>
       </div>
 
+      <!-- Plans & Purchase Settings Tab -->
+      <div id="tab-plans" class="tab-content">
+        <div class="card" style="margin-bottom: 22px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
+            <div>
+              <div class="card-label" style="margin-bottom:4px;">Purchase &amp; Billing Cycle Policy</div>
+              <div style="font-size:13px;color:var(--muted);">Control whether vendors can purchase Monthly plans, Yearly plans only, or choose both. Enforced strictly on server checkout.</div>
+            </div>
+            <button onclick="saveAdminPlans()" id="btnSavePlans" class="btn btn-primary">Save Plan Settings</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:16px;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">Allowed Purchase Options</label>
+              <select id="adminAllowedCycles" class="form-input" onchange="syncAdminCycleControls()">
+                <option value="both">Allow Both Monthly &amp; Yearly</option>
+                <option value="yearly_only">Yearly Plan Only (Hide &amp; Block Monthly)</option>
+                <option value="monthly_only">Monthly Plan Only (Hide &amp; Block Yearly)</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;" id="adminDefaultCycleWrap">
+              <label class="form-label">Default Selected Cycle (When Both Allowed)</label>
+              <select id="adminDefaultCycle" class="form-input">
+                <option value="monthly">Monthly Selected First</option>
+                <option value="yearly">Yearly Selected First</option>
+              </select>
+            </div>
+          </div>
+          <div id="adminPlanSaveMsg" style="display:none;margin-top:12px;padding:10px 14px;border-radius:8px;font-size:13px;font-weight:600;"></div>
+        </div>
+
+        <div id="adminPlansEditorGrid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(300px, 1fr));gap:18px;">
+          <div class="card" style="color:var(--muted);">Loading plan configurations...</div>
+        </div>
+      </div>
+
       <!-- Vendors Tab -->
       <div id="tab-vendors" class="tab-content">
         <div class="table-container">
           <div class="table-header">
-            <div class="table-title">Vendors & Cashfree Easy Split Setup</div>
+            <div class="table-title">Vendors, Subscription Quotas &amp; Status</div>
             <button onclick="loadVendors()" class="btn btn-secondary">Refresh</button>
           </div>
           <table>
@@ -166,10 +202,10 @@
               <tr>
                 <th>Shop Name</th>
                 <th>Slug</th>
+                <th>Plan &amp; Cycle</th>
+                <th>Monthly Orders</th>
                 <th>Easy Split Status</th>
-                <th>Cashfree Vendor ID</th>
                 <th>Bank / UPI</th>
-                <th>Platform Cut</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -325,17 +361,200 @@
 
       const titles = {
         overview: 'Admin Dashboard  Financial Overview',
-        vendors: 'Vendors & Easy Split Management',
+        plans: 'Plan Management & Purchase Settings',
+        vendors: 'Vendors & Subscription Quotas',
         payments: 'Customer Payment Collections',
         settlements: 'Settlements & Reconciliation Ledger',
         transfers: 'On-Demand Transfers & Tools'
       };
       document.getElementById('pageTitle').textContent = titles[tabName] || 'Admin Console';
 
+      // Highlight matching nav item
+      document.querySelectorAll('.nav-item').forEach(el => {
+        if ((el.getAttribute('onclick') || '').includes("'" + tabName + "'")) {
+          el.classList.add('active');
+        }
+      });
+
       if (tabName === 'overview') loadMetrics();
+      if (tabName === 'plans') loadAdminPlans();
       if (tabName === 'vendors') loadVendors();
       if (tabName === 'payments') loadPayments();
       if (tabName === 'settlements') loadSettlements();
+    }
+
+    let adminPlansState = null;
+
+    function syncAdminCycleControls() {
+      const allowed = document.getElementById('adminAllowedCycles').value;
+      const defWrap = document.getElementById('adminDefaultCycleWrap');
+      const defSel = document.getElementById('adminDefaultCycle');
+      if (allowed === 'yearly_only') {
+        defSel.value = 'yearly';
+        defWrap.style.opacity = '0.5';
+        defSel.disabled = true;
+      } else if (allowed === 'monthly_only') {
+        defSel.value = 'monthly';
+        defWrap.style.opacity = '0.5';
+        defSel.disabled = true;
+      } else {
+        defWrap.style.opacity = '1';
+        defSel.disabled = false;
+      }
+    }
+
+    async function loadAdminPlans() {
+      const grid = document.getElementById('adminPlansEditorGrid');
+      try {
+        const res = await fetch('/api/admin/plans', { headers: getHeaders() });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        adminPlansState = data;
+
+        const pol = data.billingPolicy || {};
+        document.getElementById('adminAllowedCycles').value = pol.allowedBillingCycles || 'both';
+        document.getElementById('adminDefaultCycle').value = pol.defaultBillingCycle || 'monthly';
+        syncAdminCycleControls();
+
+        const orderKeys = ['FREE', 'STARTER', 'GROWTH', 'ENTERPRISE'];
+        grid.innerHTML = orderKeys.map((key) => {
+          const p = data.plans[key] || {};
+          const isFree = key === 'FREE';
+          const mDiscVal = p.monthlyDiscountPriceRupees !== null && p.monthlyDiscountPriceRupees !== undefined ? p.monthlyDiscountPriceRupees : '';
+          const yDiscVal = p.yearlyDiscountPriceRupees !== null && p.yearlyDiscountPriceRupees !== undefined ? p.yearlyDiscountPriceRupees : '';
+
+          const mPreview = isFree ? 'Rs.0' : (p.monthlyDiscountPercent > 0
+            ? `Rs.${p.effectiveMonthlyPriceRupees}/mo (was Rs.${p.monthlyPriceRupees}, ${p.monthlyDiscountPercent}% OFF)`
+            : `Rs.${p.effectiveMonthlyPriceRupees}/mo`);
+          const yPreview = isFree ? 'Rs.0' : (p.yearlyDiscountPercent > 0
+            ? `Rs.${p.effectiveYearlyPriceRupees}/yr (was Rs.${p.yearlyPriceRupees}, ${p.yearlyDiscountPercent}% OFF)`
+            : `Rs.${p.effectiveYearlyPriceRupees}/yr`);
+
+          return `
+            <div class="card" style="display:flex;flex-direction:column;gap:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="badge ${isFree ? 'badge-pending' : 'badge-active'}">${key}</span>
+                ${!isFree ? `
+                  <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input type="checkbox" id="plan_${key}_enabled" ${p.enabled !== false ? 'checked' : ''}>
+                    Show in Purchase
+                  </label>
+                ` : '<span style="font-size:11px;color:var(--muted);">Always Enabled (Trial)</span>'}
+              </div>
+
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label">Plan Name</label>
+                <input type="text" id="plan_${key}_name" class="form-input" value="${(p.name || '').replace(/"/g, '&quot;')}">
+              </div>
+
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label">Monthly Order Limit (999999 = Unlimited)</label>
+                <input type="number" min="1" max="9999999" id="plan_${key}_limit" class="form-input" value="${p.monthlyOrderLimit || 100}">
+              </div>
+
+              ${!isFree ? `
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">Monthly MRP (Rs.)</label>
+                    <input type="number" min="1" id="plan_${key}_mprice" class="form-input" value="${p.monthlyPriceRupees || 0}">
+                  </div>
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">Monthly Discount Price</label>
+                    <input type="number" min="1" id="plan_${key}_mdisc" class="form-input" placeholder="No discount" value="${mDiscVal}">
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">Yearly MRP (Rs.)</label>
+                    <input type="number" min="1" id="plan_${key}_yprice" class="form-input" value="${p.yearlyPriceRupees || 0}">
+                  </div>
+                  <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">Yearly Discount Price</label>
+                    <input type="number" min="1" id="plan_${key}_ydisc" class="form-input" placeholder="No discount" value="${yDiscVal}">
+                  </div>
+                </div>
+                <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;">
+                  <input type="checkbox" id="plan_${key}_popular" ${p.popular ? 'checked' : ''}>
+                  Highlight as "Most Popular"
+                </label>
+              ` : ''}
+
+              <div style="font-size:11.5px;color:#93c5fd;background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.25);padding:8px 10px;border-radius:6px;">
+                Live Preview: ${mPreview} · ${yPreview}
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        grid.innerHTML = `<div class="card" style="color:#f87171;">Failed to load plan config: ${err.message}</div>`;
+      }
+    }
+
+    async function saveAdminPlans() {
+      const btn = document.getElementById('btnSavePlans');
+      const msgEl = document.getElementById('adminPlanSaveMsg');
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
+      msgEl.style.display = 'none';
+
+      try {
+        const allowedBillingCycles = document.getElementById('adminAllowedCycles').value;
+        const defaultBillingCycle = document.getElementById('adminDefaultCycle').value;
+
+        const plansPayload = {};
+        for (const key of ['FREE', 'STARTER', 'GROWTH', 'ENTERPRISE']) {
+          const name = document.getElementById(`plan_${key}_name`).value.trim();
+          const limit = Number(document.getElementById(`plan_${key}_limit`).value);
+          if (key === 'FREE') {
+            plansPayload.FREE = { name, monthlyOrderLimit: limit };
+            continue;
+          }
+          const mPrice = Number(document.getElementById(`plan_${key}_mprice`).value);
+          const mDiscRaw = document.getElementById(`plan_${key}_mdisc`).value.trim();
+          const yPrice = Number(document.getElementById(`plan_${key}_yprice`).value);
+          const yDiscRaw = document.getElementById(`plan_${key}_ydisc`).value.trim();
+          const enabled = document.getElementById(`plan_${key}_enabled`).checked;
+          const popular = document.getElementById(`plan_${key}_popular`).checked;
+
+          plansPayload[key] = {
+            name,
+            monthlyOrderLimit: limit,
+            monthlyPriceRupees: mPrice,
+            monthlyDiscountPriceRupees: mDiscRaw === '' ? null : Number(mDiscRaw),
+            yearlyPriceRupees: yPrice,
+            yearlyDiscountPriceRupees: yDiscRaw === '' ? null : Number(yDiscRaw),
+            enabled,
+            popular
+          };
+        }
+
+        const res = await fetch('/api/admin/plans', {
+          method: 'PUT',
+          headers: getHeaders(),
+          body: JSON.stringify({
+            billingPolicy: { allowedBillingCycles, defaultBillingCycle },
+            plans: plansPayload
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to save plan settings');
+
+        msgEl.style.display = 'block';
+        msgEl.style.background = 'rgba(16, 185, 129, 0.15)';
+        msgEl.style.color = '#34d399';
+        msgEl.style.border = '1px solid rgba(16, 185, 129, 0.35)';
+        msgEl.textContent = 'Plan pricing & purchase policy updated globally across Web Portal, Desktop App, and Server Checkout!';
+        await loadAdminPlans();
+      } catch (err) {
+        msgEl.style.display = 'block';
+        msgEl.style.background = 'rgba(239, 68, 68, 0.15)';
+        msgEl.style.color = '#f87171';
+        msgEl.style.border = '1px solid rgba(239, 68, 68, 0.35)';
+        msgEl.textContent = 'Error: ' + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save Plan Settings';
+      }
     }
 
     async function loadMetrics() {
@@ -370,20 +589,22 @@
 
         data.vendors.forEach(v => {
           const es = v.easySplit || {};
+          const sub = v.subscription || {};
           const status = es.status || 'NOT_REGISTERED';
           const badgeClass = status === 'ACTIVE' ? 'badge-active' : (status === 'PENDING' ? 'badge-pending' : 'badge-notreg');
           const bank = es.bankDetails ? `${es.bankDetails.accountNumber} (${es.bankDetails.ifsc})` : (es.bankDetails?.upiId || 'Not Set');
+          const limitLabel = sub.monthlyOrderLimit >= 999999 ? 'Unlimited' : (sub.monthlyOrderLimit || 100);
 
           const tr = document.createElement('tr');
           tr.innerHTML = `
-            <td><strong>${v.name}</strong></td>
+            <td><strong>${v.name}</strong><div style="font-size:11px;color:var(--muted);">${v.ownerEmail || ''}</div></td>
             <td><code>${v.slug}</code></td>
+            <td><span class="badge badge-active">${sub.plan || 'FREE'}</span> <span style="font-size:11px;color:var(--muted);text-transform:capitalize;">(${sub.billingCycle || 'monthly'})</span></td>
+            <td><strong>${sub.ordersThisMonth ?? 0}</strong> / ${limitLabel}</td>
             <td><span class="badge ${badgeClass}">${status}</span></td>
-            <td><code>${es.vendorId || 'N/A'}</code></td>
             <td>${bank}</td>
-            <td>${es.commissionPercent || 5}%</td>
             <td>
-              ${status !== 'ACTIVE' ? `<button onclick="openRegisterModal('${v.shopId}', '${v.name}')" class="btn btn-primary" style="padding: 4px 8px; font-size: 11px;">Register Easy Split</button>` : `<span style="color: #34d399; font-weight: 600;"> Active</span>`}
+              ${status !== 'ACTIVE' ? `<button onclick="openRegisterModal('${v.shopId}', '${v.name}')" class="btn btn-primary" style="padding: 4px 8px; font-size: 11px;">Register Easy Split</button>` : `<span style="color: #34d399; font-weight: 600;">Active</span>`}
             </td>
           `;
           tbody.appendChild(tr);

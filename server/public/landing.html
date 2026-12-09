@@ -800,5 +800,50 @@
   </footer>
 
   <script src="script.js"></script>
+  <script>
+    (function syncPublicLandingPlans() {
+      fetch('/api/plans/public')
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(data) {
+          if (!data || !data.plans) return;
+          var grid = document.querySelector('#pricing .pricing-grid');
+          if (!grid) return;
+          var pol = data.billingPolicy || { allowedBillingCycles: 'both', defaultBillingCycle: 'monthly' };
+          var showYearlyMain = pol.allowedBillingCycles === 'yearly_only' || (pol.allowedBillingCycles === 'both' && pol.defaultBillingCycle === 'yearly');
+          var orderKeys = ['FREE', 'STARTER', 'GROWTH', 'ENTERPRISE'].filter(function(k) {
+            return data.plans[k] && data.plans[k].enabled !== false;
+          });
+          if (!orderKeys.length) return;
+          grid.innerHTML = orderKeys.map(function(k) {
+            var p = data.plans[k];
+            var isFree = k === 'FREE';
+            var limitStr = p.monthlyOrderLimit >= 999999 ? 'Unlimited orders / month' : ('Up to ' + p.monthlyOrderLimit + ' orders / month');
+            var priceHtml = '';
+            if (isFree) {
+              priceHtml = '<span class="pricing-currency">₹</span><span class="pricing-num">0</span> <span class="pricing-period">/ month (Free)</span><div><span class="pricing-daily-tag">100% Free Trial</span></div>';
+            } else if (showYearlyMain) {
+              var yMrp = p.yearlyDiscountPercent > 0 ? '<span style="text-decoration:line-through;color:#94a3b8;font-size:16px;margin-right:6px;">₹' + p.yearlyPriceRupees + '</span>' : '';
+              var yOff = p.yearlyDiscountPercent > 0 ? '<span class="pricing-daily-tag" style="margin-left:6px;">' + p.yearlyDiscountPercent + '% OFF</span>' : '';
+              var yHint = '<div class="pricing-annual-hint">₹' + Math.round(p.effectiveYearlyPriceRupees / 12) + ' / mo effective</div>';
+              priceHtml = yMrp + '<span class="pricing-currency">₹</span><span class="pricing-num">' + p.effectiveYearlyPriceRupees + '</span> <span class="pricing-period">/ year</span>' + yOff + yHint;
+            } else {
+              var mMrp = p.monthlyDiscountPercent > 0 ? '<span style="text-decoration:line-through;color:#94a3b8;font-size:16px;margin-right:6px;">₹' + p.monthlyPriceRupees + '</span>' : '';
+              var mOff = p.monthlyDiscountPercent > 0 ? '<span class="pricing-daily-tag" style="margin-left:6px;">' + p.monthlyDiscountPercent + '% OFF</span>' : '';
+              var yOpt = pol.allowedBillingCycles === 'both' ? '<div class="pricing-annual-hint">or ₹' + p.effectiveYearlyPriceRupees + ' / year (₹' + Math.round(p.effectiveYearlyPriceRupees / 12) + '/mo)</div>' : '';
+              priceHtml = mMrp + '<span class="pricing-currency">₹</span><span class="pricing-num">' + p.effectiveMonthlyPriceRupees + '</span> <span class="pricing-period">/ month</span>' + mOff + yOpt;
+            }
+            var feats = (Array.isArray(p.features) ? p.features : []).map(function(f, idx) {
+              return '<li class="pricing-feature-item"><span class="pricing-check">✓</span> ' + (idx === 0 ? '<strong>' + limitStr + '</strong>' : f) + '</li>';
+            }).join('');
+            return '<div class="pricing-card' + (p.popular ? ' featured' : '') + '">' +
+              (p.popular ? '<span class="pricing-badge">Most Popular</span>' : '') +
+              '<div><div class="pricing-tier">' + p.name + '</div><div class="pricing-amount-box">' + priceHtml + '</div><ul class="pricing-features-list">' + feats + '</ul></div>' +
+              '<a href="' + (isFree ? '/QrPrintDesk_Vendor_Setup.exe' : '/vendor-portal.html?tab=plans&upgrade=' + k) + '" class="btn ' + (p.popular ? 'btn-primary' : 'btn-secondary') + '" style="width:100%;">' +
+              (isFree ? 'Start Free (' + p.monthlyOrderLimit + ' Orders)' : 'Choose ' + p.name) + '</a></div>';
+          }).join('');
+        })
+        .catch(function() {});
+    })();
+  </script>
 </body>
 </html>

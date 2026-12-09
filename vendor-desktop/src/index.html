@@ -554,6 +554,47 @@
             </div>
             <p style="font-size:11px;color:var(--text-dim);margin-top:4px;">Updating this changes your permanent customer QR code link.</p>
           </div>
+          <div style="border-top:1px solid var(--border);margin:14px 0 12px;padding-top:12px;">
+            <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:10px;">Optional Storefront Details</div>
+            <div class="form-group">
+              <label class="form-label">Store Contact Number (Optional)</label>
+              <input id="settings-contact-phone" type="tel" class="form-input" placeholder="e.g. +91 98765 43210" maxlength="20" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Shop Landmark / Address (Optional)</label>
+              <input id="settings-store-address" type="text" class="form-input" placeholder="e.g. Near Main Gate, MG Road" maxlength="240" />
+            </div>
+            <div class="form-group">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <label class="form-label" style="margin-bottom:0;">Google Maps Location (Optional)</label>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" id="capture-gps-btn" class="btn btn-secondary btn-sm" style="padding:4px 9px;font-size:11px;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:3px;"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>Capture GPS
+                  </button>
+                  <button type="button" id="clear-location-btn" class="btn btn-secondary btn-sm" style="padding:4px 8px;font-size:11px;display:none;">Clear</button>
+                </div>
+              </div>
+              <input id="settings-maps-url" type="url" class="form-input" placeholder="Paste Google Maps link (https://maps.google.com/...)" />
+              <div id="settings-location-status" style="font-size:11px;color:var(--text-dim);margin-top:4px;">Paste a Google Maps share link or capture current GPS coordinates.</div>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">Store Front Photo (Optional)</label>
+              <div style="display:flex;gap:12px;align-items:center;">
+                <div id="settings-store-photo-box" style="width:74px;height:56px;border-radius:8px;border:1px dashed #cbd5e1;background:#f8fafc;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
+                  <img id="settings-store-photo-preview" src="" alt="Store Front" style="display:none;width:100%;height:100%;object-fit:cover;" />
+                  <svg id="settings-store-photo-placeholder" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                </div>
+                <div style="flex:1;min-width:0;">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <label for="settings-store-photo-input" class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0;">Choose Photo</label>
+                    <button type="button" id="clear-store-photo-btn" class="btn btn-secondary btn-sm" style="display:none;">Remove</button>
+                  </div>
+                  <input id="settings-store-photo-input" type="file" accept="image/*" style="display:none;" />
+                  <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">Helps customers recognize your shop counter (auto-compressed).</div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Station & Hardware -->
@@ -567,10 +608,6 @@
             <select id="settings-printer-select" class="form-select">
               <option value="">(Windows Default Printer)</option>
             </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Server Base URL</label>
-            <input id="settings-server-url" type="text" class="form-input" value="https://print.qrprintdesk.in" />
           </div>
           <div class="toggle-group">
             <label class="toggle-row">
@@ -850,74 +887,17 @@
           </div>
         </div>
 
-        <!-- Available Plans Comparison Grid -->
+        <!-- Available Plans Comparison Grid (Synced from Server Admin Config) -->
         <div>
-          <h3 style="font-size: 16px; font-weight: 800; color: #0f172a; margin-bottom: 12px;">Available Subscription Tiers</h3>
-          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;">
-            <!-- Free Plan -->
-            <div style="background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between;">
-              <div>
-                <div style="font-size: 14px; font-weight: 800; color: #0f172a;">Free Trial</div>
-                <div style="font-size: 20px; font-weight: 800; color: #2563eb; margin: 8px 0 4px 0;">Rs. 0</div>
-                <div style="font-size: 11px; color: var(--text-muted);">Free Starter</div>
-                <div style="font-size: 12px; color: #334155; margin-top: 12px; line-height: 1.5;">
-                  • Up to 100 orders / mo<br>
-                  • 1 Desktop Station<br>
-                  • Poster QR &amp; @slug download<br>
-                  • Counter Cash &amp; Desk UPI
-                </div>
-              </div>
-              <button class="btn btn-secondary btn-sm" style="margin-top: 16px; width: 100%; justify-content: center;" disabled>Baseline Plan</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <h3 style="font-size: 16px; font-weight: 800; color: #0f172a; margin: 0;">Available Subscription Tiers</h3>
+            <div id="desktop-cycle-switch-wrap" style="display:flex;align-items:center;gap:6px;background:#f1f5f9;padding:3px;border-radius:8px;border:1px solid var(--border);">
+              <button type="button" id="desktop-btn-cycle-monthly" class="btn btn-sm" onclick="setDesktopBillingCycle('monthly')" style="padding:5px 12px;font-size:12px;">Monthly</button>
+              <button type="button" id="desktop-btn-cycle-yearly" class="btn btn-sm" onclick="setDesktopBillingCycle('yearly')" style="padding:5px 12px;font-size:12px;">Yearly</button>
             </div>
-
-            <!-- Starter Plan -->
-            <div style="background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between;">
-              <div>
-                <div style="font-size: 14px; font-weight: 800; color: #0f172a;">Starter Xerox</div>
-                <div style="font-size: 20px; font-weight: 800; color: #0f172a; margin: 8px 0 4px 0;">Rs. 149<span style="font-size: 11px; color: var(--text-muted); font-weight: 500;"> /mo</span></div>
-                <div style="font-size: 11px; color: var(--text-muted);">or Rs. 1,299 / yr</div>
-                <div style="font-size: 12px; color: #334155; margin-top: 12px; line-height: 1.5;">
-                  • Up to 500 orders / mo<br>
-                  • FIFO spooling queue<br>
-                  • Per-doc color/copies/range<br>
-                  • Instant PDF/photo viewer
-                </div>
-              </div>
-              <button class="btn btn-secondary btn-sm" style="margin-top: 16px; width: 100%; justify-content: center;" onclick="openWebBillingPortal('STARTER')">Select Starter</button>
-            </div>
-
-            <!-- Growth Plan (Popular) -->
-            <div style="background: #fff; border: 2px solid #2563eb; border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; position: relative;">
-              <span style="position: absolute; top: -10px; right: 14px; background: #2563eb; color: #fff; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 10px; text-transform: uppercase;">Most Popular</span>
-              <div>
-                <div style="font-size: 14px; font-weight: 800; color: #0f172a;">Growth Shop</div>
-                <div style="font-size: 20px; font-weight: 800; color: #2563eb; margin: 8px 0 4px 0;">Rs. 349<span style="font-size: 11px; color: var(--text-muted); font-weight: 500;"> /mo</span></div>
-                <div style="font-size: 11px; color: var(--text-muted);">or Rs. 2,999 / yr</div>
-                <div style="font-size: 12px; color: #334155; margin-top: 12px; line-height: 1.5;">
-                  • Up to 1,500 orders / mo<br>
-                  • Rush hour analytics<br>
-                  • Multi-doc 2-on-1 merging<br>
-                  • Priority queue routing
-                </div>
-              </div>
-              <button class="btn btn-primary btn-sm" style="margin-top: 16px; width: 100%; justify-content: center;" onclick="openWebBillingPortal('GROWTH')">Upgrade to Growth</button>
-            </div>
-
-            <!-- Enterprise Plan -->
-            <div style="background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between;">
-              <div>
-                <div style="font-size: 14px; font-weight: 800; color: #0f172a;">High-Volume Pro</div>
-                <div style="font-size: 20px; font-weight: 800; color: #0f172a; margin: 8px 0 4px 0;">Rs. 699<span style="font-size: 11px; color: var(--text-muted); font-weight: 500;"> /mo</span></div>
-                <div style="font-size: 11px; color: var(--text-muted);">or Rs. 5,999 / yr</div>
-                <div style="font-size: 12px; color: #334155; margin-top: 12px; line-height: 1.5;">
-                  • Unlimited monthly orders<br>
-                  • Per-job printer routing<br>
-                  • Complete order history<br>
-                  • Priority developer support
-                </div>
-              </div>
-              <button class="btn btn-secondary btn-sm" style="margin-top: 16px; width: 100%; justify-content: center;" onclick="openWebBillingPortal('ENTERPRISE')">Select High-Volume</button>
-            </div>
+          </div>
+          <div id="sub-tiers-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px;">
+            <div style="grid-column:1/-1;background:#fff;border:1px solid var(--border);border-radius:12px;padding:18px;text-align:center;color:var(--text-dim);">Loading live plans from server...</div>
           </div>
         </div>
 
@@ -986,8 +966,8 @@
         <svg viewBox="0 0 24 24"><path d="M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z"/></svg>
         <span>QrPrintDesk SaaS</span>
       </div>
-      <h2>Vendor Station Portal</h2>
-      <p>Log in to access your print queue, live orders, and shop settings</p>
+      <h2>Connect Your Print Shop</h2>
+      <p>Sign in or create your shop in seconds using Google — station linking happens automatically</p>
     </div>
 
     <div class="auth-tabs">
@@ -999,13 +979,13 @@
     <div id="auth-login-pane">
       <!-- Fast 1-Click Google Sign In -->
       <div style="margin-bottom: 16px;">
-        <button type="button" id="google-login-btn" class="btn btn-secondary" style="width:100%;justify-content:center;padding:11px;font-size:13.5px;font-weight:600;gap:10px;background:#ffffff;border:1px solid #cbd5e1;box-shadow:0 1px 2px rgba(0,0,0,0.05);color:#1e293b;">
+        <button type="button" id="google-login-btn" class="btn btn-secondary" style="width:100%;justify-content:center;padding:12px;font-size:13.5px;font-weight:700;gap:10px;background:#ffffff;border:1px solid #cbd5e1;box-shadow:0 1px 2px rgba(0,0,0,0.05);color:#0f172a;">
           <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
-          Continue with Google
+          Continue with Google (Recommended)
         </button>
         <div id="google-login-status" style="display:none;margin-top:8px;font-size:12px;color:#2563eb;text-align:center;padding:8px;background:#eff6ff;border-radius:8px;border:1px solid #bfdbfe;">
           <div style="font-weight:700;">Browser opened for Google Sign-In...</div>
-          <div style="font-size:11px;color:#64748b;margin-top:2px;">Complete sign-in in browser to automatically connect this station.</div>
+          <div style="font-size:11px;color:#64748b;margin-top:2px;">Sign in inside your browser and this app will connect automatically.</div>
           <button type="button" id="google-login-cancel-btn" style="margin-top:6px;background:none;border:none;color:#dc2626;font-size:11px;cursor:pointer;text-decoration:underline;">Cancel</button>
         </div>
       </div>
@@ -1031,30 +1011,15 @@
       <button id="submit-login-btn" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;font-size:14px;margin-top:6px;">
         Sign In to My Shop
       </button>
-
-      <div style="margin-top:16px;text-align:center;">
-        <span onclick="toggleTokenLogin()" style="font-size:11.5px;color:var(--text-muted);cursor:pointer;text-decoration:underline;">
-          Advanced: Connect using manual Agent Token
-        </span>
-      </div>
-      <div id="token-login-container" style="display:none;margin-top:12px;padding:12px;background:#f8fafc;border:1px solid var(--border);border-radius:10px;">
-        <div class="form-group" style="margin-bottom:8px;">
-          <label class="form-label">Agent Token (agt_...)</label>
-          <input id="login-agent-token" type="text" class="form-input" placeholder="agt_..." />
-        </div>
-        <button id="submit-token-login-btn" class="btn btn-secondary btn-sm" style="width:100%;justify-content:center;">
-          Connect Station via Token
-        </button>
-      </div>
     </div>
 
     <!-- Register Pane -->
     <div id="auth-register-pane" style="display:none;">
       <!-- Fast 1-Click Google Register -->
       <div style="margin-bottom: 16px;">
-        <button type="button" id="google-reg-btn" class="btn btn-secondary" style="width:100%;justify-content:center;padding:11px;font-size:13.5px;font-weight:600;gap:10px;background:#ffffff;border:1px solid #cbd5e1;box-shadow:0 1px 2px rgba(0,0,0,0.05);color:#1e293b;">
+        <button type="button" id="google-reg-btn" class="btn btn-secondary" style="width:100%;justify-content:center;padding:12px;font-size:13.5px;font-weight:700;gap:10px;background:#ffffff;border:1px solid #cbd5e1;box-shadow:0 1px 2px rgba(0,0,0,0.05);color:#0f172a;">
           <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
-          Instant Setup with Google
+          Create &amp; Link Shop with Google
         </button>
       </div>
 
@@ -1066,7 +1031,7 @@
 
       <div class="form-group">
         <label class="form-label">Shop / Business Name</label>
-        <input id="reg-shop-name" type="text" class="form-input" placeholder="e.g. Om Digital Xerox & Cyber Cafe" />
+        <input id="reg-shop-name" type="text" class="form-input" placeholder="e.g. Om Digital Xerox &amp; Cyber Cafe" />
       </div>
       <div class="form-group">
         <label class="form-label">Owner Email</label>
@@ -1082,8 +1047,40 @@
           <input id="reg-station" type="text" class="form-input" value="Main Counter" />
         </div>
       </div>
+
+      <details style="margin:6px 0 12px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#f8fafc;">
+        <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#334155;user-select:none;">Optional: Store Contact, Map Location &amp; Front Photo</summary>
+        <div style="margin-top:10px;">
+          <div class="form-group">
+            <label class="form-label">Contact Number (Optional)</label>
+            <input id="reg-contact-phone" type="tel" class="form-input" placeholder="e.g. +91 98765 43210" maxlength="20" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Shop Landmark / Address (Optional)</label>
+            <input id="reg-store-address" type="text" class="form-input" placeholder="e.g. Opposite Railway Station" maxlength="240" />
+          </div>
+          <div class="form-group">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <label class="form-label" style="margin-bottom:0;">Google Maps Link / GPS (Optional)</label>
+              <button type="button" id="reg-capture-gps-btn" class="btn btn-secondary btn-sm" style="padding:3px 8px;font-size:11px;">Capture GPS</button>
+            </div>
+            <input id="reg-maps-url" type="url" class="form-input" placeholder="https://maps.google.com/..." />
+            <div id="reg-location-status" style="font-size:11px;color:var(--text-dim);margin-top:3px;"></div>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">Front Side Photo of Store (Optional)</label>
+            <div style="display:flex;gap:10px;align-items:center;">
+              <img id="reg-store-photo-preview" src="" alt="Store Preview" style="display:none;width:54px;height:42px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1;" />
+              <label for="reg-store-photo-input" class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0;">Select Photo</label>
+              <button type="button" id="reg-clear-photo-btn" class="btn btn-secondary btn-sm" style="display:none;">Remove</button>
+              <input id="reg-store-photo-input" type="file" accept="image/*" style="display:none;" />
+            </div>
+          </div>
+        </div>
+      </details>
+
       <button id="submit-register-btn" class="btn btn-primary" style="width:100%;justify-content:center;padding:12px;font-size:14px;margin-top:6px;">
-        Create & Activate My Shop
+        Create &amp; Activate My Shop
       </button>
     </div>
   </div>

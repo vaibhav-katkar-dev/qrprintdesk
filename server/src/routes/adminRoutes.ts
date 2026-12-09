@@ -10,7 +10,8 @@ import {
   enableEasySplitSandboxSimulation,
   fetchOrderSettlements
 } from '../services/cashfree.js';
-import { JobDocument, ShopDocument, OrderDocument, SettlementDocument, LedgerDocument } from '../types.js';
+import { JobDocument, ShopDocument, OrderDocument, SettlementDocument, LedgerDocument, BillingCyclePolicy, PlanPricingConfig } from '../types.js';
+import { getPlatformSubscriptionConfig, getShopSubscription, VENDOR_PLANS } from '../services/subscription.js';
 
 const ADMIN_SECRET = (process.env.ADMIN_SECRET_KEY || 'admin_secret_key_2026').trim();
 
@@ -104,21 +105,31 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
     });
   });
 
-  // List all shops / vendors with Easy Split status
+  // List all shops / vendors with Easy Split status & synced server subscription info
   fastify.get('/admin/vendors', async (request, reply) => {
     const shops = await db.collection<ShopDocument>('shops')
       .find({})
       .sort({ createdAt: -1 })
       .toArray();
 
-    return reply.send({
-      vendors: shops.map((s) => ({
+    const vendors = await Promise.all(shops.map(async (s) => {
+      const subInfo = await getShopSubscription(db, s._id);
+      return {
         shopId: s._id.toString(),
         name: s.name,
         slug: s.slug,
         ownerEmail: s.ownerEmail,
         pricing: s.pricing,
         isActive: s.isActive,
+        subscription: {
+          plan: subInfo.subscription.plan,
+          planName: subInfo.planConfig.name,
+          billingCycle: subInfo.subscription.billingCycle,
+          status: subInfo.subscription.status,
+          ordersThisMonth: subInfo.subscription.ordersThisMonth,
+          monthlyOrderLimit: subInfo.planConfig.monthlyOrderLimit,
+          expiryDate: subInfo.subscription.expiryDate
+        },
         easySplit: s.easySplit || {
           vendorId: `CF_VEND_${s.slug.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10)}`,
           status: 'NOT_REGISTERED',
@@ -126,7 +137,164 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
           scheduleOption: 'T_PLUS_1'
         },
         createdAt: s.createdAt
-      }))
+      };
+    }));
+
+    return reply.send({ vendors });
+  });
+
+  // ── Admin Plan Management & Purchase Policy Settings ─────────────────────
+  fastify.get('/admin/plans', async (_request, reply) => {
+    const cfg = await getPlatformSubscriptionConfig(db);
+    return reply.send({
+      billingPolicy: cfg.billingPolicy,
+      plans: cfg.plans,
+      updatedAt: cfg.updatedAt
+    });
+  });
+
+  fastify.put<{
+    Body: {
+      billingPolicy?: {
+        allowedBillingCycles?: BillingCyclePolicy;
+        defaultBillingCycle?: 'monthly' | 'yearly';
+      };
+      plans?: Record<string, Partial<PlanPricingConfig>>;
+    };
+  }>('/admin/plans', async (request, reply) => {
+    const body = request.body || {};
+    const existing = await getPlatformSubscriptionConfig(db);
+
+    // 1. Validate billing cycle policy
+    let allowedBillingCycles: BillingCyclePolicy = existing.billingPolicy.allowedBillingCycles;
+    if (body.billingPolicy?.allowedBillingCycles !== undefined) {
+      const raw = body.billingPolicy.allowedBillingCycles;
+      if (raw !== 'both' && raw !== 'yearly_only' && raw !== 'monthly_only') {
+        return reply.code(400).send({ error: 'allowedBillingCycles must be both, yearly_only, or monthly_only' });
+      }
+      allowedBillingCycles = raw;
+    }
+
+    let defaultBillingCycle: 'monthly' | 'yearly' = existing.billingPolicy.defaultBillingCycle;
+    if (body.billingPolicy?.defaultBillingCycle !== undefined) {
+      if (body.billingPolicy.defaultBillingCycle !== 'monthly' && body.billingPolicy.defaultBillingCycle !== 'yearly') {
+        return reply.code(400).send({ error: 'defaultBillingCycle must be monthly or yearly' });
+      }
+      defaultBillingCycle = body.billingPolicy.defaultBillingCycle;
+    }
+    if (allowedBillingCycles === 'yearly_only') defaultBillingCycle = 'yearly';
+    if (allowedBillingCycles === 'monthly_only') defaultBillingCycle = 'monthly';
+
+    // 2. Validate & sanitize each plan cleanly
+    const updatedPlans: Record<string, PlanPricingConfig> = {};
+    for (const key of ['FREE', 'STARTER', 'GROWTH', 'ENTERPRISE'] as const) {
+      const cur = existing.plans[key] || VENDOR_PLANS[key];
+      const inc = body.plans?.[key] || {};
+
+      const name = typeof inc.name === 'string' && inc.name.trim()
+        ? inc.name.trim().slice(0, 60)
+        : cur.name;
+
+      const limitRaw = inc.monthlyOrderLimit !== undefined ? Number(inc.monthlyOrderLimit) : cur.monthlyOrderLimit;
+      if (!Number.isFinite(limitRaw) || limitRaw < 1 || limitRaw > 9999999) {
+        return reply.code(400).send({ error: `Invalid monthlyOrderLimit for ${key} (must be between 1 and 9999999)` });
+      }
+      const monthlyOrderLimit = Math.round(limitRaw);
+
+      if (key === 'FREE') {
+        updatedPlans.FREE = {
+          id: 'FREE',
+          name,
+          monthlyPriceRupees: 0,
+          monthlyDiscountPriceRupees: null,
+          yearlyPriceRupees: 0,
+          yearlyDiscountPriceRupees: null,
+          monthlyOrderLimit,
+          features: Array.isArray(inc.features) && inc.features.length > 0 ? inc.features.slice(0, 10).map(f => String(f).trim()).filter(Boolean) : cur.features,
+          popular: false,
+          enabled: true
+        };
+        continue;
+      }
+
+      const mPrice = inc.monthlyPriceRupees !== undefined ? Number(inc.monthlyPriceRupees) : cur.monthlyPriceRupees;
+      if (!Number.isFinite(mPrice) || mPrice < 1 || mPrice > 100000) {
+        return reply.code(400).send({ error: `Invalid monthlyPriceRupees for ${key} (must be 1 - 100000)` });
+      }
+
+      let mDisc: number | null = cur.monthlyDiscountPriceRupees ?? null;
+      if (inc.monthlyDiscountPriceRupees !== undefined) {
+        if (inc.monthlyDiscountPriceRupees === null || (inc.monthlyDiscountPriceRupees as any) === '') {
+          mDisc = null;
+        } else {
+          const parsedMDisc = Number(inc.monthlyDiscountPriceRupees);
+          if (!Number.isFinite(parsedMDisc) || parsedMDisc < 1 || parsedMDisc >= mPrice) {
+            return reply.code(400).send({
+              error: `Monthly discount price for ${key} must be between Rs.1 and less than Rs.${mPrice}`
+            });
+          }
+          mDisc = Math.round(parsedMDisc);
+        }
+      } else if (mDisc !== null && mDisc >= mPrice) {
+        mDisc = null;
+      }
+
+      const yPrice = inc.yearlyPriceRupees !== undefined ? Number(inc.yearlyPriceRupees) : cur.yearlyPriceRupees;
+      if (!Number.isFinite(yPrice) || yPrice < 1 || yPrice > 1000000) {
+        return reply.code(400).send({ error: `Invalid yearlyPriceRupees for ${key} (must be 1 - 1000000)` });
+      }
+
+      let yDisc: number | null = cur.yearlyDiscountPriceRupees ?? null;
+      if (inc.yearlyDiscountPriceRupees !== undefined) {
+        if (inc.yearlyDiscountPriceRupees === null || (inc.yearlyDiscountPriceRupees as any) === '') {
+          yDisc = null;
+        } else {
+          const parsedYDisc = Number(inc.yearlyDiscountPriceRupees);
+          if (!Number.isFinite(parsedYDisc) || parsedYDisc < 1 || parsedYDisc >= yPrice) {
+            return reply.code(400).send({
+              error: `Yearly discount price for ${key} must be between Rs.1 and less than Rs.${yPrice}`
+            });
+          }
+          yDisc = Math.round(parsedYDisc);
+        }
+      } else if (yDisc !== null && yDisc >= yPrice) {
+        yDisc = null;
+      }
+
+      updatedPlans[key] = {
+        id: key,
+        name,
+        monthlyPriceRupees: Math.round(mPrice),
+        monthlyDiscountPriceRupees: mDisc,
+        yearlyPriceRupees: Math.round(yPrice),
+        yearlyDiscountPriceRupees: yDisc,
+        monthlyOrderLimit,
+        features: Array.isArray(inc.features) && inc.features.length > 0 ? inc.features.slice(0, 10).map(f => String(f).trim()).filter(Boolean) : cur.features,
+        popular: typeof inc.popular === 'boolean' ? inc.popular : Boolean(cur.popular),
+        enabled: typeof inc.enabled === 'boolean' ? inc.enabled : (cur.enabled !== false)
+      };
+    }
+
+    const now = new Date();
+    await db.collection('platform_settings').updateOne(
+      { _id: 'subscription_config' as any },
+      {
+        $set: {
+          _id: 'subscription_config',
+          billingPolicy: { allowedBillingCycles, defaultBillingCycle },
+          plans: updatedPlans,
+          updatedAt: now
+        }
+      },
+      { upsert: true }
+    );
+
+    const refreshed = await getPlatformSubscriptionConfig(db);
+    return reply.send({
+      success: true,
+      billingPolicy: refreshed.billingPolicy,
+      plans: refreshed.plans,
+      updatedAt: refreshed.updatedAt
     });
   });
 

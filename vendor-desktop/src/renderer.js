@@ -222,10 +222,10 @@ function setupNavigation() {
 
       if (target === 'dashboard') refreshDashboard();
       if (target === 'jobs')      loadAllJobs();
-      if (target === 'analytics') loadAnalytics(currentAnalyticsPeriod);
+      if (target === 'analytics') loadAnalytics(currentAnalyticsPeriod, true);
       if (target === 'qr')           loadQR();
-      if (target === 'settings')     loadSettingsFromServer();
-      if (target === 'subscription') loadSubscriptionFromServer();
+      if (target === 'settings')     loadSettingsFromServer(true);
+      if (target === 'subscription') loadSubscriptionFromServer(true);
     });
   });
 }
@@ -347,8 +347,6 @@ function setupEventListeners() {
 
   document.getElementById('submit-register-btn').addEventListener('click', handleRegister);
   document.getElementById('submit-login-btn').addEventListener('click', handleEmailLogin);
-  const submitTokenBtn = document.getElementById('submit-token-login-btn');
-  if (submitTokenBtn) submitTokenBtn.addEventListener('click', handleTokenLogin);
 
   const googleLoginBtn = document.getElementById('google-login-btn');
   if (googleLoginBtn) googleLoginBtn.addEventListener('click', handleGoogleDesktopLogin);
@@ -356,6 +354,9 @@ function setupEventListeners() {
   if (googleRegBtn) googleRegBtn.addEventListener('click', handleGoogleDesktopLogin);
   const googleCancelBtn = document.getElementById('google-login-cancel-btn');
   if (googleCancelBtn) googleCancelBtn.addEventListener('click', cancelGoogleDesktopLogin);
+
+  // Optional store profile handlers (Settings & Registration)
+  _wireOptionalStoreProfileHandlers();
 
   const logoutBtn = document.getElementById('nav-logout-btn');
   if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
@@ -378,7 +379,6 @@ function applyConfigUI() {
   document.getElementById('sidebar-shop-name').innerText    = config.shopName || 'QrPrintDesk';
   document.getElementById('sidebar-station-name').innerText = config.shopSlug ? `@${config.shopSlug}` : 'Vendor Station';
   updateModeUI();
-  document.getElementById('settings-server-url').value     = config.serverUrl || 'https://print.qrprintdesk.in';
   document.getElementById('settings-auto-enhance').checked = config.autoEnhance !== false;
   document.getElementById('settings-sound-alert').checked  = config.soundAlert  !== false;
 
@@ -452,7 +452,7 @@ function initWebSocket() {
             // Background pre-download on arrival so View/Print clicks happen instantaneously with 0 wait
             preArriveCacheJob(msg.id);
           }
-          invalidateCache('jobs', 'dashboard');
+          invalidateCache('jobs', 'dashboard', 'analytics:today', 'analytics:week', 'analytics:month', 'analytics:all', 'analytics:monthly');
           refreshDashboard(true);
           const jobPage = document.getElementById('page-jobs');
           if (jobPage && jobPage.classList.contains('active')) loadAllJobs();
@@ -752,6 +752,18 @@ function _applyDashboardData(data) {
   if (data.shop && data.shop.name) {
     config.shopName = data.shop.name;
     document.getElementById('sidebar-shop-name').innerText = data.shop.name;
+  }
+  if (data.subscription) {
+    const sub = data.subscription;
+    const sidebarQuotaText = document.getElementById('sidebar-quota-text');
+    if (sidebarQuotaText) {
+      const limitStr = sub.monthlyOrderLimit >= 999999 ? 'Unl.' : sub.monthlyOrderLimit;
+      sidebarQuotaText.textContent = `${sub.ordersThisMonth || 0} / ${limitStr}`;
+      const pct = sub.usagePercent || 0;
+      if (pct >= 100) sidebarQuotaText.style.color = '#dc2626';
+      else if (pct >= 80) sidebarQuotaText.style.color = '#d97706';
+      else sidebarQuotaText.style.color = '#2563eb';
+    }
   }
 }
 
@@ -2297,23 +2309,218 @@ function updatePrinterStatusBadge(status, queueCount = 0) {
 }
 
 //  Settings 
-async function loadSettingsFromServer() {
+let _settingsStorePhotoDataUrl = '';
+let _settingsGpsCoords = null;
+let _regStorePhotoDataUrl = '';
+let _regGpsCoords = null;
+
+function _compressStorePhotoFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) {
+      reject(new Error('Please select a valid image file.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image format.'));
+      img.onload = () => {
+        const maxDim = 840;
+        let w = img.width || 800;
+        let h = img.height || 600;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+          else        { w = Math.round((w * maxDim) / h); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.76);
+        resolve(dataUrl);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function _setPhotoPreviewUI(prefix, dataUrl) {
+  const preview = document.getElementById(`${prefix}-store-photo-preview`);
+  const placeholder = document.getElementById(`${prefix}-store-photo-placeholder`);
+  const clearBtn = document.getElementById(`${prefix}-clear-photo-btn`) || document.getElementById('clear-store-photo-btn');
+  if (preview) {
+    if (dataUrl) {
+      preview.src = dataUrl;
+      preview.style.display = 'block';
+    } else {
+      preview.src = '';
+      preview.style.display = 'none';
+    }
+  }
+  if (placeholder) placeholder.style.display = dataUrl ? 'none' : 'block';
+  if (prefix === 'settings') {
+    const sClear = document.getElementById('clear-store-photo-btn');
+    if (sClear) sClear.style.display = dataUrl ? 'inline-flex' : 'none';
+  } else if (clearBtn) {
+    clearBtn.style.display = dataUrl ? 'inline-flex' : 'none';
+  }
+}
+
+function _captureGpsLocation(prefix) {
+  const statusEl = document.getElementById(`${prefix}-location-status`);
+  const mapsInput = document.getElementById(`${prefix}-maps-url`);
+  if (!navigator.geolocation) {
+    if (statusEl) statusEl.innerText = 'GPS unavailable on this device. Paste a Google Maps link instead.';
+    return;
+  }
+  if (statusEl) statusEl.innerText = 'Capturing GPS coordinates...';
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+      const url = `https://www.google.com/maps?q=${lat},${lng}`;
+      if (prefix === 'settings') _settingsGpsCoords = { lat, lng };
+      else _regGpsCoords = { lat, lng };
+      if (mapsInput) mapsInput.value = url;
+      if (statusEl) statusEl.innerText = `GPS captured: ${lat}, ${lng}`;
+      const clearLocBtn = document.getElementById('clear-location-btn');
+      if (prefix === 'settings' && clearLocBtn) clearLocBtn.style.display = 'inline-flex';
+    },
+    () => {
+      if (statusEl) statusEl.innerText = 'GPS unavailable offline/in desktop shell — paste a Google Maps share link above.';
+    },
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+  );
+}
+
+function _buildLocationPayload(prefix, coords) {
+  const mapsUrl = (document.getElementById(`${prefix}-maps-url`)?.value || '').trim();
+  const address = (document.getElementById(`${prefix}-store-address`)?.value || '').trim();
+  let lat = coords?.lat;
+  let lng = coords?.lng;
+  if ((lat === undefined || lng === undefined) && mapsUrl) {
+    const m = mapsUrl.match(/(?:@|[?&]q=)([-+]?\d+(?:\.\d+)?),([-+]?\d+(?:\.\d+)?)/);
+    if (m) {
+      lat = parseFloat(m[1]);
+      lng = parseFloat(m[2]);
+    }
+  }
+  const hasAny = Boolean(mapsUrl || address || (Number.isFinite(lat) && Number.isFinite(lng)));
+  if (!hasAny) return undefined;
+  return {
+    ...(Number.isFinite(lat) ? { lat } : {}),
+    ...(Number.isFinite(lng) ? { lng } : {}),
+    ...(mapsUrl ? { mapsUrl } : {}),
+    ...(address ? { address } : {})
+  };
+}
+
+function _wireOptionalStoreProfileHandlers() {
+  const sPhotoIn = document.getElementById('settings-store-photo-input');
+  if (sPhotoIn) {
+    sPhotoIn.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        _settingsStorePhotoDataUrl = await _compressStorePhotoFile(f);
+        _setPhotoPreviewUI('settings', _settingsStorePhotoDataUrl);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+  const sClearPhoto = document.getElementById('clear-store-photo-btn');
+  if (sClearPhoto) {
+    sClearPhoto.addEventListener('click', () => {
+      _settingsStorePhotoDataUrl = '';
+      if (sPhotoIn) sPhotoIn.value = '';
+      _setPhotoPreviewUI('settings', '');
+    });
+  }
+  const sCapGps = document.getElementById('capture-gps-btn');
+  if (sCapGps) sCapGps.addEventListener('click', () => _captureGpsLocation('settings'));
+  const sClearLoc = document.getElementById('clear-location-btn');
+  if (sClearLoc) {
+    sClearLoc.addEventListener('click', () => {
+      _settingsGpsCoords = null;
+      const mEl = document.getElementById('settings-maps-url');
+      const aEl = document.getElementById('settings-store-address');
+      const stEl = document.getElementById('settings-location-status');
+      if (mEl) mEl.value = '';
+      if (aEl) aEl.value = '';
+      if (stEl) stEl.innerText = 'Paste a Google Maps share link or capture current GPS coordinates.';
+      sClearLoc.style.display = 'none';
+    });
+  }
+
+  const rPhotoIn = document.getElementById('reg-store-photo-input');
+  if (rPhotoIn) {
+    rPhotoIn.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        _regStorePhotoDataUrl = await _compressStorePhotoFile(f);
+        _setPhotoPreviewUI('reg', _regStorePhotoDataUrl);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+  const rClearPhoto = document.getElementById('reg-clear-photo-btn');
+  if (rClearPhoto) {
+    rClearPhoto.addEventListener('click', () => {
+      _regStorePhotoDataUrl = '';
+      if (rPhotoIn) rPhotoIn.value = '';
+      _setPhotoPreviewUI('reg', '');
+    });
+  }
+  const rCapGps = document.getElementById('reg-capture-gps-btn');
+  if (rCapGps) rCapGps.addEventListener('click', () => _captureGpsLocation('reg'));
+}
+
+async function loadSettingsFromServer(force = false) {
   if (!config || !config.agentToken) return;
   try {
-    // Reuse cached dashboard data (settings page just reads shop config)
     const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
-    const data = await apiFetch('dashboard', `${config.serverUrl}/api/vendor/dashboard`, { headers: hdr }, CACHE_TTL.settings);
+    const data = await apiFetch('dashboard', `${config.serverUrl}/api/vendor/dashboard`, { headers: hdr }, CACHE_TTL.settings, force);
 
     if (data.shop) {
       if (document.getElementById('settings-shop-name')) document.getElementById('settings-shop-name').value = data.shop.name || config.shopName || '';
       if (document.getElementById('settings-owner-email')) document.getElementById('settings-owner-email').value = data.shop.ownerEmail || config.ownerEmail || '';
       if (document.getElementById('settings-shop-slug')) document.getElementById('settings-shop-slug').value = data.shop.slug || config.shopSlug || '';
 
+      // Optional Storefront Details
+      if (document.getElementById('settings-contact-phone')) {
+        document.getElementById('settings-contact-phone').value = data.shop.contactPhone || '';
+      }
+      const loc = data.shop.location || null;
+      if (document.getElementById('settings-store-address')) {
+        document.getElementById('settings-store-address').value = loc?.address || '';
+      }
+      if (document.getElementById('settings-maps-url')) {
+        document.getElementById('settings-maps-url').value = loc?.mapsUrl || (Number.isFinite(loc?.lat) && Number.isFinite(loc?.lng) ? `https://www.google.com/maps?q=${loc.lat},${loc.lng}` : '');
+      }
+      _settingsGpsCoords = (Number.isFinite(loc?.lat) && Number.isFinite(loc?.lng)) ? { lat: loc.lat, lng: loc.lng } : null;
+      const locStatus = document.getElementById('settings-location-status');
+      const clearLocBtn = document.getElementById('clear-location-btn');
+      if (locStatus) {
+        locStatus.innerText = _settingsGpsCoords
+          ? `Saved coordinates: ${_settingsGpsCoords.lat}, ${_settingsGpsCoords.lng}`
+          : (loc?.mapsUrl ? 'Google Maps link saved.' : 'Paste a Google Maps share link or capture current GPS coordinates.');
+      }
+      if (clearLocBtn) clearLocBtn.style.display = (loc?.mapsUrl || loc?.address || _settingsGpsCoords) ? 'inline-flex' : 'none';
+
+      _settingsStorePhotoDataUrl = data.shop.storePhotoDataUrl || '';
+      _setPhotoPreviewUI('settings', _settingsStorePhotoDataUrl);
+
       if (data.shop.pricing) {
         const p = data.shop.pricing;
-        document.getElementById('settings-bw-price').value        = (p.bwPerPagePaise    / 100).toFixed(2);
-        document.getElementById('settings-color-price').value     = (p.colorPerPagePaise / 100).toFixed(2);
-        document.getElementById('settings-duplex-discount').value = (p.duplexDiscountPaise / 100).toFixed(2);
+        document.getElementById('settings-bw-price').value        = ((p.bwPerPagePaise ?? 150) / 100).toFixed(2);
+        document.getElementById('settings-color-price').value     = ((p.colorPerPagePaise ?? 500) / 100).toFixed(2);
+        document.getElementById('settings-duplex-discount').value = ((p.duplexDiscountPaise ?? 0) / 100).toFixed(2);
       }
 
       if (document.getElementById('settings-require-name')) {
@@ -2388,7 +2595,7 @@ async function saveSettings() {
   btn.disabled = true; btn.innerText = 'Saving...';
 
   config.printerName = document.getElementById('settings-printer-select')?.value || '';
-  config.serverUrl   = document.getElementById('settings-server-url')?.value.trim() || config.serverUrl;
+  config.serverUrl   = config.serverUrl || 'https://print.qrprintdesk.in';
   config.autoEnhance = document.getElementById('settings-auto-enhance')?.checked !== false;
   config.soundAlert  = document.getElementById('settings-sound-alert')?.checked !== false;
   const cacheHoursEl = document.getElementById('settings-doc-cache-hours');
@@ -2399,11 +2606,16 @@ async function saveSettings() {
   if (payCounterEl) config.payAtCounter = payCounterEl.checked;
   if (pacAutoEl)    config.pacAutoPrint = pacAutoEl.checked;
 
-  const bwPrice       = parseFloat(document.getElementById('settings-bw-price')?.value)       || 1.5;
-  const colorPrice    = parseFloat(document.getElementById('settings-color-price')?.value)     || 5.0;
-  const duplexDisc    = parseFloat(document.getElementById('settings-duplex-discount')?.value) || 0;
-  const maxCopies     = parseInt(document.getElementById('settings-max-copies')?.value)        || 10;
-  const requireName   = document.getElementById('settings-require-name')?.checked === true;
+  const rawBw       = parseFloat(document.getElementById('settings-bw-price')?.value);
+  const rawColor    = parseFloat(document.getElementById('settings-color-price')?.value);
+  const rawDuplex   = parseFloat(document.getElementById('settings-duplex-discount')?.value);
+  const rawMaxCop   = parseInt(document.getElementById('settings-max-copies')?.value, 10);
+
+  const bwPrice     = (Number.isFinite(rawBw) && rawBw >= 0) ? rawBw : 1.5;
+  const colorPrice  = (Number.isFinite(rawColor) && rawColor >= 0) ? rawColor : 5.0;
+  const duplexDisc  = (Number.isFinite(rawDuplex) && rawDuplex >= 0) ? rawDuplex : 0;
+  const maxCopies   = (Number.isFinite(rawMaxCop) && rawMaxCop >= 1) ? rawMaxCop : 10;
+  const requireName = document.getElementById('settings-require-name')?.checked === true;
 
   const allowBW         = document.getElementById('opt-allow-bw')?.checked !== false;
   const allowColor      = document.getElementById('opt-allow-color')?.checked !== false;
@@ -2440,6 +2652,8 @@ async function saveSettings() {
   if (updatedShopName) config.shopName = updatedShopName;
 
   const updatedSlug = document.getElementById('settings-shop-slug')?.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const contactPhone = (document.getElementById('settings-contact-phone')?.value || '').trim();
+  const locationPayload = _buildLocationPayload('settings', _settingsGpsCoords);
 
   try {
     const res = await fetch(`${config.serverUrl}/api/vendor/settings`, {
@@ -2448,6 +2662,9 @@ async function saveSettings() {
       body: JSON.stringify({
         shopName:            updatedShopName || undefined,
         shopSlug:            updatedSlug || undefined,
+        contactPhone,
+        storePhotoDataUrl:   _settingsStorePhotoDataUrl,
+        location:            locationPayload === undefined ? null : locationPayload,
         bwPerPagePaise:      Math.round(bwPrice    * 100),
         colorPerPagePaise:   Math.round(colorPrice * 100),
         duplexDiscountPaise: Math.round(duplexDisc * 100),
@@ -2465,10 +2682,15 @@ async function saveSettings() {
     if (resData.shop && resData.shop.slug) {
       config.shopSlug = resData.shop.slug;
     }
+    if (resData.shop && resData.shop.name) {
+      config.shopName = resData.shop.name;
+    }
     await window.electronAPI.saveConfig(config);
+    invalidateCache('dashboard');
+    await loadSettingsFromServer(true);
     applyConfigUI();
     loadQR();
-    showToast('Settings & Store URL saved!', 'success');
+    showToast('Settings & Pricing updated!', 'success');
     logPrinterActivity('Shop settings & pricing updated', 'green');
   } catch (err) {
     showToast(`[ERROR] Save failed: ${err.message}`, 'error');
@@ -2491,13 +2713,15 @@ function showSetupModal(show) {
 }
 
 async function handleRegister() {
-  const shopName    = document.getElementById('reg-shop-name').value.trim();
-  const ownerEmail  = document.getElementById('reg-owner-email').value.trim();
-  const pin         = document.getElementById('reg-pin').value.trim();
-  const stationName = document.getElementById('reg-station').value.trim();
+  const shopName     = document.getElementById('reg-shop-name').value.trim();
+  const ownerEmail   = document.getElementById('reg-owner-email').value.trim();
+  const pin          = document.getElementById('reg-pin').value.trim();
+  const stationName  = document.getElementById('reg-station').value.trim();
+  const contactPhone = (document.getElementById('reg-contact-phone')?.value || '').trim();
+  const location     = _buildLocationPayload('reg', _regGpsCoords);
 
-  if (!shopName || !ownerEmail || !pin || !stationName) { alert('Please fill all fields.'); return; }
-  if (!/^\d{4,8}$/.test(pin)) { alert('PIN must be 48 digits only.'); return; }
+  if (!shopName || !ownerEmail || !pin || !stationName) { alert('Please fill all required fields.'); return; }
+  if (!/^\d{4,8}$/.test(pin)) { alert('PIN must be 4-8 digits only.'); return; }
 
   const serverUrl = config.serverUrl || 'https://print.qrprintdesk.in';
   const btn = document.getElementById('submit-register-btn');
@@ -2506,7 +2730,15 @@ async function handleRegister() {
   try {
     const res  = await fetch(`${serverUrl}/api/auth/vendor/register`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ shopName, ownerEmail, pin, stationName })
+      body: JSON.stringify({
+        shopName,
+        ownerEmail,
+        pin,
+        stationName,
+        ...(contactPhone ? { contactPhone } : {}),
+        ...(_regStorePhotoDataUrl ? { storePhotoDataUrl: _regStorePhotoDataUrl } : {}),
+        ...(location ? { location } : {})
+      })
     });
     const data = await res.json();
     if (!res.ok) { alert(`Registration failed: ${data.error || 'Server error'}`); return; }
@@ -2530,13 +2762,6 @@ async function handleRegister() {
     showToast('[OK] Shop registered! Station is now live.', 'success');
   } catch (err) { alert(`Connection error: ${err.message}\n\nMake sure the server is reachable.`); }
   finally { btn.disabled = false; btn.innerText = 'Create & Activate My Shop'; }
-}
-
-function toggleTokenLogin() {
-  const container = document.getElementById('token-login-container');
-  if (container) {
-    container.style.display = container.style.display === 'none' ? 'block' : 'none';
-  }
 }
 
 async function handleEmailLogin() {
@@ -2644,36 +2869,6 @@ async function cancelGoogleDesktopLogin() {
   if (statusEl) statusEl.style.display = 'none';
 }
 
-async function handleTokenLogin() {
-  const serverUrl  = config.serverUrl || 'https://print.qrprintdesk.in';
-  const agentToken = document.getElementById('login-agent-token').value.trim();
-  if (!agentToken) { alert('Please enter Agent Token.'); return; }
-
-  const btn = document.getElementById('submit-token-login-btn');
-  btn.disabled = true; btn.innerText = 'Connecting...';
-
-  try {
-    const res = await fetch(`${serverUrl}/api/vendor/dashboard`, { headers: { 'Authorization': `Bearer ${agentToken}` } });
-    if (!res.ok) { alert('Invalid agent token or server unreachable.'); return; }
-    const data = await res.json();
-
-    config = {
-      serverUrl,
-      agentToken,
-      shopSlug: data.shop.slug,
-      shopName: data.shop.name,
-      autoPrint: true,
-      soundAlert: true,
-      autoEnhance: true,
-      printerName: ''
-    };
-    await window.electronAPI.saveConfig(config);
-    showSetupModal(false); applyConfigUI(); initWebSocket(); refreshDashboard(); loadPrinters(); loadQR(); startDashboardPolling();
-    showToast(`[OK] Connected to ${data.shop.name}!`, 'success');
-  } catch (err) { alert(`Connection error: ${err.message}`); }
-  finally { btn.disabled = false; btn.innerText = 'Connect Station via Token'; }
-}
-
 async function handleLogout() {
   if (!confirm('Are you sure you want to sign out this vendor station?')) return;
   if (ws) {
@@ -2713,12 +2908,12 @@ window.changeAnalyticsPeriod = function(period) {
   loadAnalytics(period);
 };
 
-async function loadAnalytics(period = 'today') {
+async function loadAnalytics(period = 'today', force = false) {
   if (!config?.agentToken) return;
   const hdr = { 'Authorization': `Bearer ${config.agentToken}` };
 
   try {
-    const data = await apiFetch(`analytics:${period}`, `${config.serverUrl}/api/vendor/analytics?period=${period}`, { headers: hdr }, 15000);
+    const data = await apiFetch(`analytics:${period}`, `${config.serverUrl}/api/vendor/analytics?period=${period}`, { headers: hdr }, 15000, force);
     if (!data) return;
 
     const s = data.summary || {};
@@ -2841,7 +3036,7 @@ async function loadAnalytics(period = 'today') {
 
     // Fetch and render monthly archive
     try {
-      const mdata = await apiFetch('analytics:monthly', `${config.serverUrl}/api/vendor/analytics/monthly`, { headers: hdr }, 15000);
+      const mdata = await apiFetch('analytics:monthly', `${config.serverUrl}/api/vendor/analytics/monthly`, { headers: hdr }, 15000, force);
       const monthlyTbody = document.getElementById('fin-monthly-tbody');
       if (monthlyTbody && mdata) {
         const months = mdata.months || [];
@@ -2870,6 +3065,109 @@ async function loadAnalytics(period = 'today') {
 }
 
 // ── Subscription & Billing Quota ──────────────────────────────────────────
+let _desktopSubData = null;
+let _desktopBillingCycle = 'monthly';
+let _desktopCycleInitialized = false;
+
+function renderDesktopPlansGrid() {
+  if (!_desktopSubData) return;
+  const plans = _desktopSubData.plans || {};
+  const policy = _desktopSubData.billingPolicy || { allowedBillingCycles: 'both', defaultBillingCycle: 'monthly' };
+  const sub = _desktopSubData.subscription || {};
+
+  if (policy.allowedBillingCycles === 'yearly_only') _desktopBillingCycle = 'yearly';
+  else if (policy.allowedBillingCycles === 'monthly_only') _desktopBillingCycle = 'monthly';
+
+  const mBtn = document.getElementById('desktop-btn-cycle-monthly');
+  const yBtn = document.getElementById('desktop-btn-cycle-yearly');
+  if (mBtn && yBtn) {
+    if (policy.allowedBillingCycles === 'yearly_only') {
+      mBtn.style.display = 'none';
+      yBtn.style.display = 'inline-flex';
+      yBtn.className = 'btn btn-primary btn-sm';
+      yBtn.textContent = 'Annual Billing Only';
+    } else if (policy.allowedBillingCycles === 'monthly_only') {
+      mBtn.style.display = 'inline-flex';
+      yBtn.style.display = 'none';
+      mBtn.className = 'btn btn-primary btn-sm';
+      mBtn.textContent = 'Monthly Billing Only';
+    } else {
+      mBtn.style.display = 'inline-flex';
+      yBtn.style.display = 'inline-flex';
+      mBtn.className = _desktopBillingCycle === 'monthly' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+      yBtn.className = _desktopBillingCycle === 'yearly' ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+      mBtn.textContent = 'Monthly';
+      yBtn.textContent = 'Yearly';
+    }
+  }
+
+  const grid = document.getElementById('sub-tiers-grid');
+  if (!grid) return;
+
+  const keys = ['FREE', 'STARTER', 'GROWTH', 'ENTERPRISE'].filter(k => plans[k] && plans[k].enabled !== false);
+  grid.innerHTML = keys.map(k => {
+    const p = plans[k];
+    const isCurrent = sub.plan === k;
+    const isFree = k === 'FREE';
+    const isYearly = _desktopBillingCycle === 'yearly';
+
+    const regularPrice = isFree ? 0 : (isYearly ? p.yearlyPriceRupees : p.monthlyPriceRupees);
+    const effPrice = isFree ? 0 : (isYearly ? p.effectiveYearlyPriceRupees : p.effectiveMonthlyPriceRupees);
+    const discPct = isFree ? 0 : (isYearly ? (p.yearlyDiscountPercent || 0) : (p.monthlyDiscountPercent || 0));
+    const unitLabel = isFree ? '' : (isYearly ? '/yr' : '/mo');
+
+    const strikeHtml = (!isFree && discPct > 0)
+      ? `<span style="font-size:13px;color:var(--text-dim);text-decoration:line-through;margin-right:6px;">Rs. ${regularPrice}</span>`
+      : '';
+    const offPill = (!isFree && discPct > 0)
+      ? `<span style="margin-left:6px;background:#dcfce7;color:#15803d;font-size:10px;font-weight:800;padding:2px 6px;border-radius:10px;">${discPct}% OFF</span>`
+      : '';
+
+    let hintHtml = '<div style="font-size:11px;color:var(--text-muted);">Free Starter</div>';
+    if (!isFree) {
+      if (isYearly && p.annualSavingsVsMonthlyPercent > 0) {
+        hintHtml = `<div style="font-size:11px;color:#059669;font-weight:700;">Rs. ${Math.round(effPrice / 12)}/mo effective (${p.annualSavingsVsMonthlyPercent}% off vs monthly)</div>`;
+      } else if (!isYearly && policy.allowedBillingCycles === 'both') {
+        hintHtml = `<div style="font-size:11px;color:var(--text-muted);">or Rs. ${p.effectiveYearlyPriceRupees} / yr</div>`;
+      } else {
+        hintHtml = `<div style="font-size:11px;color:var(--text-muted);">${isYearly ? 'Billed annually' : 'Billed monthly'}</div>`;
+      }
+    }
+
+    const limitLabel = p.monthlyOrderLimit >= 999999 ? 'Unlimited orders / mo' : `Up to ${p.monthlyOrderLimit} orders / mo`;
+    const featLines = (Array.isArray(p.features) && p.features.length > 0 ? p.features.slice(0, 4) : [limitLabel])
+      .map((f, idx) => `• ${idx === 0 ? `<strong>${escHtml(limitLabel)}</strong>` : escHtml(f)}`).join('<br>');
+
+    const borderStyle = isCurrent ? 'border:2px solid #16a34a;' : (p.popular ? 'border:2px solid #2563eb;' : 'border:1px solid var(--border);');
+
+    return `
+      <div style="background:#fff;${borderStyle}border-radius:12px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;position:relative;">
+        ${p.popular ? '<span style="position:absolute;top:-10px;right:14px;background:#2563eb;color:#fff;font-size:10px;font-weight:800;padding:2px 8px;border-radius:10px;text-transform:uppercase;">Most Popular</span>' : ''}
+        <div>
+          <div style="font-size:14px;font-weight:800;color:#0f172a;">${escHtml(p.name)}</div>
+          <div style="font-size:20px;font-weight:800;color:${p.popular ? '#2563eb' : '#0f172a'};margin:8px 0 4px 0;">
+            ${strikeHtml}Rs. ${effPrice}<span style="font-size:11px;color:var(--text-muted);font-weight:500;"> ${unitLabel}</span>${offPill}
+          </div>
+          ${hintHtml}
+          <div style="font-size:12px;color:#334155;margin-top:12px;line-height:1.5;">${featLines}</div>
+        </div>
+        ${isFree
+          ? `<button class="btn btn-secondary btn-sm" style="margin-top:16px;width:100%;justify-content:center;" disabled>${isCurrent ? 'Current Plan' : 'Baseline Plan'}</button>`
+          : `<button class="btn ${p.popular ? 'btn-primary' : 'btn-secondary'} btn-sm" style="margin-top:16px;width:100%;justify-content:center;" onclick="openWebBillingPortal('${k}')">${isCurrent ? 'Renew ' : 'Select '}${escHtml(p.name)}</button>`
+        }
+      </div>
+    `;
+  }).join('');
+}
+
+window.setDesktopBillingCycle = function(cycle) {
+  const pol = _desktopSubData?.billingPolicy?.allowedBillingCycles || 'both';
+  if (pol === 'yearly_only') cycle = 'yearly';
+  if (pol === 'monthly_only') cycle = 'monthly';
+  _desktopBillingCycle = cycle;
+  renderDesktopPlansGrid();
+};
+
 async function loadSubscriptionFromServer(force = false) {
   if (!config || !config.agentToken) return;
   try {
@@ -2878,6 +3176,12 @@ async function loadSubscriptionFromServer(force = false) {
     if (!res.ok) return;
     const data = await res.json();
     if (!data || !data.subscription) return;
+    _desktopSubData = data;
+
+    if (!_desktopCycleInitialized) {
+      _desktopBillingCycle = data.billingPolicy?.defaultBillingCycle || 'monthly';
+      _desktopCycleInitialized = true;
+    }
 
     const sub = data.subscription;
     const planConfig = data.planConfig || {};
@@ -2951,8 +3255,9 @@ async function loadSubscriptionFromServer(force = false) {
 
     const renewalNote = document.getElementById('sub-renewal-note');
     if (renewalNote) {
-      const expStr = sub.currentPeriodEnd
-        ? new Date(sub.currentPeriodEnd).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+      const expRaw = sub.currentPeriodEnd || sub.expiryDate;
+      const expStr = expRaw
+        ? new Date(expRaw).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
         : '';
       renewalNote.textContent = expStr
         ? `Current cycle active until ${expStr} · Quota resets on the 1st of every month.`
@@ -2968,7 +3273,8 @@ async function loadSubscriptionFromServer(force = false) {
       } else {
         billingTbody.innerHTML = history.map(h => {
           const dt = h.date ? new Date(h.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
-          const exp = h.validUntil ? new Date(h.validUntil).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+          const expRaw = h.validUntil || h.expiryDate;
+          const exp = expRaw ? new Date(expRaw).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
           const amt = Number(h.amountRupees || 0);
           const statusColor = (h.status || '').toUpperCase() === 'PAID' ? '#16a34a' : '#2563eb';
           return `<tr>
@@ -3017,6 +3323,8 @@ async function loadSubscriptionFromServer(force = false) {
     const shopSlugEl = document.getElementById('sub-shop-slug');
     if (shopSlugEl) shopSlugEl.textContent = config.shopSlug || 'default';
 
+    renderDesktopPlansGrid();
+
   } catch (err) {
     console.error('Failed to load subscription status:', err);
   }
@@ -3026,7 +3334,7 @@ function openWebBillingPortal(planId) {
   if (!config || !config.serverUrl) return;
   const baseUrl = config.serverUrl.replace(/\/+$/, '');
   const slug = encodeURIComponent(config.shopSlug || 'default');
-  let url = `${baseUrl}/vendor-portal.html?tab=plans&shop=${slug}`;
+  let url = `${baseUrl}/vendor-portal.html?tab=plans&shop=${slug}&cycle=${encodeURIComponent(_desktopBillingCycle || 'monthly')}`;
   if (planId) url += `&upgrade=${encodeURIComponent(planId)}`;
   window.electronAPI.openExternal(url);
 }

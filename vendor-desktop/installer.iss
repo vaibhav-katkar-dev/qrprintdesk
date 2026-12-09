@@ -6,11 +6,13 @@ DefaultDirName={pf}\QrPrintDesk
 DefaultGroupName=QrPrintDesk
 OutputDir=H:\Print\vendor-desktop\installer
 OutputBaseFilename=QrPrintDesk_Vendor_Setup
-Compression=lzma2/max
-SolidCompression=yes
+Compression=lzma2/fast
+SolidCompression=no
 SetupIconFile=H:\Print\vendor-desktop\dist\resources\app\assets\icon.ico
 UninstallDisplayIcon={app}\QrPrintDesk.exe
 PrivilegesRequired=admin
+CloseApplications=force
+RestartApplications=yes
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; GroupDescription: "Additional Icons:"

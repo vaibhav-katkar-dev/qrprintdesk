@@ -31,13 +31,16 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
     return reply.send({
       name: shop.name,
       slug: shop.slug,
+      contactPhone: shop.contactPhone || undefined,
+      storePhotoDataUrl: shop.storePhotoDataUrl || undefined,
+      location: shop.location || undefined,
       pricing: {
-        bwRate: (shop.pricing.bwPerPagePaise || 200) / 100,
-        colorRate: (shop.pricing.colorPerPagePaise || 1000) / 100,
-        duplexDiscount: (shop.pricing.duplexDiscountPaise || 50) / 100,
-        bwPerPagePaise: shop.pricing.bwPerPagePaise || 200,
-        colorPerPagePaise: shop.pricing.colorPerPagePaise || 1000,
-        duplexDiscountPaise: shop.pricing.duplexDiscountPaise || 50
+        bwRate: (shop.pricing.bwPerPagePaise ?? 200) / 100,
+        colorRate: (shop.pricing.colorPerPagePaise ?? 1000) / 100,
+        duplexDiscount: (shop.pricing.duplexDiscountPaise ?? 50) / 100,
+        bwPerPagePaise: shop.pricing.bwPerPagePaise ?? 200,
+        colorPerPagePaise: shop.pricing.colorPerPagePaise ?? 1000,
+        duplexDiscountPaise: shop.pricing.duplexDiscountPaise ?? 50
       },
       printOptions: shop.printOptions || {
         allowColor: true,

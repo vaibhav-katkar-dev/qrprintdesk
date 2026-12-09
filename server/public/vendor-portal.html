@@ -158,6 +158,11 @@
         <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">Manage store analytics, plans &amp; counter printing.</p>
       </div>
 
+      <!-- Desktop Linking Banner (shown when launched from Vendor Desktop App) -->
+      <div id="desktopLinkingBanner" style="display: none; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 12px 14px; margin-bottom: 16px; color: #1e40af; font-size: 12.5px; line-height: 1.45;">
+        <strong>Connect Desktop Station:</strong> Sign in with your Google account below to automatically link your QrPrintDesk Windows app — no manual keys or tokens needed.
+      </div>
+
       <!-- Google OAuth Sign In -->
       <div style="background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 10px; padding: 16px; text-align: center;">
         <div style="font-size: 12.5px; font-weight: 600; color: var(--text-main); margin-bottom: 12px;">Fast 1-Click Merchant Login</div>
@@ -214,6 +219,36 @@
       <div id="upgradeSuccessBanner" style="display: none; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 14px 18px; margin-bottom: 20px; color: #065f46; font-size: 13.5px; font-weight: 600; align-items: center; gap: 10px;">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
         <span>Congratulations! Your subscription has been upgraded successfully. Your print allowance and priority spooling are active now!</span>
+      </div>
+
+      <!-- Desktop Linked Banner -->
+      <div id="desktopLinkedBanner" style="display: none; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 14px 18px; margin-bottom: 20px; color: #065f46; font-size: 13.5px; font-weight: 600; align-items: center; gap: 10px;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        <span id="desktopLinkedBannerText">Desktop App connected! You can return to the QrPrintDesk Desktop window.</span>
+      </div>
+
+      <!-- Live Counter Snapshot Strip (1-to-1 synced with Desktop Dashboard) -->
+      <div class="grid-stats" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 18px;">
+        <div class="stat-card" style="padding: 14px 16px;">
+          <div class="stat-label" style="font-size: 11px;">Today's Orders</div>
+          <div class="stat-val" style="font-size: 22px;" id="portalDashTodayOrders">0</div>
+        </div>
+        <div class="stat-card" style="padding: 14px 16px;">
+          <div class="stat-label" style="font-size: 11px;">Active Print Queue</div>
+          <div class="stat-val" style="font-size: 22px; color: var(--warning);" id="portalDashPendingJobs">0</div>
+        </div>
+        <div class="stat-card" style="padding: 14px 16px;">
+          <div class="stat-label" style="font-size: 11px;">Completed Today</div>
+          <div class="stat-val" style="font-size: 22px; color: var(--success);" id="portalDashCompletedToday">0</div>
+        </div>
+        <div class="stat-card" style="padding: 14px 16px;">
+          <div class="stat-label" style="font-size: 11px;">Revenue Today</div>
+          <div class="stat-val" style="font-size: 22px; color: var(--primary);" id="portalDashRevenueToday">₹0.00</div>
+        </div>
+        <div class="stat-card" style="padding: 14px 16px;">
+          <div class="stat-label" style="font-size: 11px;">All-Time Orders</div>
+          <div class="stat-val" style="font-size: 22px;" id="portalDashTotalOrders">0</div>
+        </div>
       </div>
 
       <!-- Portal Navigation Tabs -->
@@ -312,101 +347,18 @@
           </div>
         </div>
 
-        <!-- Billing Cycle Switch (Monthly vs Yearly) -->
-        <div class="cycle-switch-wrap">
-          <span style="color: var(--text-muted);">Billing Cycle:</span>
+        <!-- Billing Cycle Switch (Dynamic from Admin Policy) -->
+        <div class="cycle-switch-wrap" id="portalCycleSwitchWrap">
+          <span style="color: var(--text-muted);" id="portalCycleLabel">Billing Cycle:</span>
           <button type="button" class="cycle-pill-btn active" id="btnCycleMonthly" onclick="setBillingCycle('monthly')">Monthly</button>
           <button type="button" class="cycle-pill-btn" id="btnCycleYearly" onclick="setBillingCycle('yearly')">
-            Annual Billing <span class="save-tag">Save 28%</span>
+            Annual Billing <span class="save-tag" id="portalAnnualSaveTag">Save on Annual</span>
           </button>
         </div>
 
-        <!-- 4 Plans Comparison Grid -->
-        <div class="plans-grid">
-          
-          <!-- Plan 1: Free -->
-          <div class="plan-card" id="cardPlanFree">
-            <div>
-              <div class="plan-name">Free Trial</div>
-              <div style="margin-bottom: 12px;">
-                <span class="plan-price-num">₹0</span>
-                <span class="plan-price-sub">/ month</span>
-              </div>
-              <ul class="plan-feature-list">
-                <li><span class="plan-check">✓</span> <strong>Up to 100 orders / mo</strong></li>
-                <li><span class="plan-check">✓</span> 1 Windows Print Station</li>
-                <li><span class="plan-check">✓</span> Official Counter QR Standee</li>
-                <li><span class="plan-check">✓</span> Cash &amp; UPI Counter mode</li>
-                <li><span class="plan-check">✓</span> 24-Hr auto document purge</li>
-              </ul>
-            </div>
-            <button class="btn btn-secondary" style="width: 100%; justify-content: center;" disabled id="btnFreeActive">Current Plan</button>
-          </div>
-
-          <!-- Plan 2: Starter -->
-          <div class="plan-card" id="cardPlanStarter">
-            <div>
-              <div class="plan-name">Starter Xerox</div>
-              <div style="margin-bottom: 12px;">
-                <span class="plan-price-num" id="priceStarterNum">₹149</span>
-                <span class="plan-price-sub" id="priceStarterSub">/ month</span>
-              </div>
-              <ul class="plan-feature-list">
-                <li><span class="plan-check">✓</span> <strong>Up to 500 orders / mo</strong></li>
-                <li><span class="plan-check">✓</span> Automated FIFO spooling</li>
-                <li><span class="plan-check">✓</span> Duplex &amp; B&amp;W controls</li>
-                <li><span class="plan-check">✓</span> Daily order &amp; page counter</li>
-                <li><span class="plan-check">✓</span> Email support assistance</li>
-              </ul>
-            </div>
-            <button onclick="upgradePlan('STARTER')" class="btn btn-primary" style="width: 100%; justify-content: center;" id="btnUpgradeStarter">
-              Upgrade to Starter &rarr;
-            </button>
-          </div>
-
-          <!-- Plan 3: Growth -->
-          <div class="plan-card popular" id="cardPlanGrowth">
-            <div class="plan-pop-tag">Most Popular</div>
-            <div>
-              <div class="plan-name">Growth Shop</div>
-              <div style="margin-bottom: 12px;">
-                <span class="plan-price-num" id="priceGrowthNum">₹349</span>
-                <span class="plan-price-sub" id="priceGrowthSub">/ month</span>
-              </div>
-              <ul class="plan-feature-list">
-                <li><span class="plan-check">✓</span> <strong>Up to 1,500 orders / mo</strong></li>
-                <li><span class="plan-check">✓</span> Real-time sales &amp; rush analytics</li>
-                <li><span class="plan-check">✓</span> Priority FIFO print queue</li>
-                <li><span class="plan-check">✓</span> Selective 2-on-1 &amp; stamp mode</li>
-                <li><span class="plan-check">✓</span> Instant built-in PDF viewer</li>
-              </ul>
-            </div>
-            <button onclick="upgradePlan('GROWTH')" class="btn btn-primary" style="width: 100%; justify-content: center; background: #2563eb;" id="btnUpgradeGrowth">
-              Upgrade to Growth &rarr;
-            </button>
-          </div>
-
-          <!-- Plan 4: Enterprise -->
-          <div class="plan-card" id="cardPlanEnterprise">
-            <div>
-              <div class="plan-name">High-Volume Pro</div>
-              <div style="margin-bottom: 12px;">
-                <span class="plan-price-num" id="priceEnterpriseNum">₹699</span>
-                <span class="plan-price-sub" id="priceEnterpriseSub">/ month</span>
-              </div>
-              <ul class="plan-feature-list">
-                <li><span class="plan-check">✓</span> <strong>Unlimited orders / mo</strong></li>
-                <li><span class="plan-check">✓</span> Per-job printer routing support</li>
-                <li><span class="plan-check">✓</span> Complete order &amp; billing history</li>
-                <li><span class="plan-check">✓</span> Android Share-to-Print intake</li>
-                <li><span class="plan-check">✓</span> Priority developer support</li>
-              </ul>
-            </div>
-            <button onclick="upgradePlan('ENTERPRISE')" class="btn btn-primary" style="width: 100%; justify-content: center;" id="btnUpgradeEnterprise">
-              Upgrade to Pro &rarr;
-            </button>
-          </div>
-
+        <!-- Dynamic 4 Plans Comparison Grid (Synced from Server Admin Config) -->
+        <div class="plans-grid" id="portalPlansGrid">
+          <div class="plan-card" style="grid-column:1/-1;text-align:center;color:var(--text-dim);">Loading subscription plans from server...</div>
         </div>
 
       </div>
@@ -419,32 +371,43 @@
           <h2 style="font-size: 18px; font-weight: 700; color: var(--text-main);">Store Analytics &amp; Customer Trends</h2>
           <div class="period-group">
             <button class="period-btn active" id="btnPeriodToday" onclick="setAnalyticsPeriod('today')">Today</button>
-            <button class="period-btn" id="btnPeriod7d" onclick="setAnalyticsPeriod('7d')">Last 7 Days</button>
-            <button class="period-btn" id="btnPeriod30d" onclick="setAnalyticsPeriod('30d')">Last 30 Days</button>
+            <button class="period-btn" id="btnPeriodWeek" onclick="setAnalyticsPeriod('week')">Last 7 Days</button>
+            <button class="period-btn" id="btnPeriodMonth" onclick="setAnalyticsPeriod('month')">This Month</button>
+            <button class="period-btn" id="btnPeriodAll" onclick="setAnalyticsPeriod('all')">All Time</button>
           </div>
         </div>
 
-        <!-- 4 Top KPI Cards -->
-        <div class="grid-stats">
+        <!-- 6 Top KPI Cards (Synced 1-to-1 with Desktop Analytics) -->
+        <div class="grid-stats" style="grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));">
           <div class="stat-card">
-            <div class="stat-label">Total Print Orders</div>
-            <div class="stat-val" id="anTotalOrders">0</div>
-            <div class="stat-sub">Across all counters</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Gross Counter Revenue</div>
-            <div class="stat-val" style="color: var(--primary);" id="anGrossRev">₹0.00</div>
-            <div class="stat-sub">UPI + Cash at counter</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Net Shop Payout</div>
+            <div class="stat-label">Estimated Counter Collection</div>
             <div class="stat-val" style="color: var(--success);" id="anNetRev">₹0.00</div>
-            <div class="stat-sub">After aggregator fees</div>
+            <div class="stat-sub">Cash + Direct Desk UPI (Full 100%)</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">Total Pages Spooled</div>
-            <div class="stat-val" id="anTotalPages">0</div>
+            <div class="stat-label">Total Billed Order Value</div>
+            <div class="stat-val" style="color: var(--primary);" id="anGrossRev">₹0.00</div>
+            <div class="stat-sub">100% gross store revenue</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Print Orders Count</div>
+            <div class="stat-val" id="anTotalOrders">0</div>
+            <div class="stat-sub" id="anTotalPagesSub">0 pages total</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Average Order Value</div>
+            <div class="stat-val" id="anAvgOrder">₹0.00</div>
             <div class="stat-sub" id="anAvgPages">0 pages / order avg</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Pages / Min Throughput</div>
+            <div class="stat-val" style="color: #4f46e5;" id="anVelocity">0.00</div>
+            <div class="stat-sub" id="anVelocitySub">0 pg/hr peak rate</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Returning Customers</div>
+            <div class="stat-val" style="color: #b45309;" id="anRepeatCust">0%</div>
+            <div class="stat-sub" id="anRepeatSub">0 repeat visits</div>
           </div>
         </div>
 
@@ -468,9 +431,51 @@
           </div>
         </div>
 
+        <!-- Volume & Mode Breakdown Cards (Matches Desktop) -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:16px;margin-bottom:22px;">
+          <div class="card" style="margin-bottom:0;padding:18px;">
+            <div style="font-size:14px;font-weight:700;margin-bottom:4px;">Print Mode Distribution</div>
+            <div style="font-size:12px;color:var(--text-muted);">Pages printed by color mode</div>
+            <div class="ratio-track">
+              <div id="anBwBar" class="ratio-seg" style="width:75%;background:#0f172a;"></div>
+              <div id="anColorBar" class="ratio-seg" style="width:25%;background:#2563eb;"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-top:8px;">
+              <span>B&amp;W: <strong id="anBwPages">0 pages</strong></span>
+              <span>Color: <strong id="anColorPages">0 pages</strong></span>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:0;padding:18px;">
+            <div style="font-size:14px;font-weight:700;margin-bottom:4px;">Paper &amp; Sheet Economics</div>
+            <div style="font-size:12px;color:var(--text-muted);">2-sided duplex paper savings</div>
+            <div class="ratio-track">
+              <div id="anDuplexBar" class="ratio-seg" style="width:50%;background:#10b981;"></div>
+              <div id="anSimplexBar" class="ratio-seg" style="width:50%;background:#f59e0b;"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-top:8px;">
+              <span>2-Sided: <strong id="anDuplexSheets">0 sheets</strong></span>
+              <span>Saved: <strong id="anSavedSheets" style="color:var(--success);">0 sheets</strong></span>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:0;padding:18px;">
+            <div style="font-size:14px;font-weight:700;margin-bottom:4px;">Payment Collection Split</div>
+            <div style="font-size:12px;color:var(--text-muted);">Cash at counter vs Desk UPI</div>
+            <div class="ratio-track">
+              <div id="anCashBar" class="ratio-seg" style="width:100%;background:#f59e0b;"></div>
+              <div id="anUpiBar" class="ratio-seg" style="width:0%;background:#10b981;"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-top:8px;">
+              <span style="color:#b45309;">Counter: <strong id="anCashText">₹0.00 (0)</strong></span>
+              <span style="color:#15803d;">Online: <strong id="anUpiText">₹0.00 (0)</strong></span>
+            </div>
+          </div>
+        </div>
+
         <!-- Multi-Day Historical Table -->
         <div class="card">
-          <div class="card-title">Historical Daily Breakdown</div>
+          <div class="card-title">Recent Daily Breakdown (Last 7 Days)</div>
           <div style="overflow-x: auto;">
             <table>
               <thead>
@@ -478,8 +483,8 @@
                   <th>Date</th>
                   <th>Orders</th>
                   <th>Pages Printed</th>
-                  <th>Gross Sales</th>
-                  <th>Net Earnings</th>
+                  <th>Gross Revenue</th>
+                  <th>Counter Revenue</th>
                 </tr>
               </thead>
               <tbody id="anDailyTableBody">
@@ -489,67 +494,108 @@
           </div>
         </div>
 
+        <!-- Monthly Archive (Last 12 Months) -->
+        <div class="card">
+          <div class="card-title">
+            <span>Monthly Archive (Last 12 Months)</span>
+            <span style="font-size:12px;color:var(--text-muted);font-weight:500;">Persisted server-side</span>
+          </div>
+          <div style="overflow-x: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Orders</th>
+                  <th>Total Pages</th>
+                  <th>B&amp;W</th>
+                  <th>Color</th>
+                  <th>Gross</th>
+                  <th>Counter Revenue</th>
+                </tr>
+              </thead>
+              <tbody id="anMonthlyTableBody">
+                <tr><td colspan="7" style="text-align: center; color: var(--text-dim); padding: 18px;">Loading monthly archive...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
       </div>
 
       <!-- ── TAB 4: SETTINGS & CHECKOUT MODES ───────────────────────────────── -->
       <div id="tabViewSettings" style="display: none;">
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px;">
           
-          <!-- Pricing Card -->
-          <div class="dash-card">
-            <h3 class="dash-card-title">Per-Page Xerox Pricing</h3>
-            <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">Set customer rates for your counter station</div>
+          <!-- Profile & Storefront Details Card -->
+          <div class="card" style="margin-bottom:0;">
+            <h3 class="card-title">Shop Profile &amp; Storefront Info</h3>
             <div class="form-group">
-              <label class="form-label">Black & White Rate (₹ / page)</label>
-              <input type="number" step="0.25" id="settingBwRate" class="form-input" value="2.00">
+              <label class="form-label">Shop / Business Name</label>
+              <input type="text" id="settingShopName" class="form-input" placeholder="Shop Name">
             </div>
             <div class="form-group">
-              <label class="form-label">Color Rate (₹ / page)</label>
-              <input type="number" step="0.50" id="settingColorRate" class="form-input" value="10.00">
+              <label class="form-label">Custom Store URL Slug</label>
+              <input type="text" id="settingShopSlugDisplay" class="form-input" placeholder="my-shop-slug">
             </div>
             <div class="form-group">
-              <label class="form-label">Duplex Discount (₹ / side)</label>
-              <input type="number" step="0.25" id="settingDuplexDiscount" class="form-input" value="0.50">
+              <label class="form-label">Contact Number (Optional)</label>
+              <input type="tel" id="settingContactPhone" class="form-input" placeholder="+91 98765 43210">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Landmark / Address (Optional)</label>
+              <input type="text" id="settingStoreAddress" class="form-input" placeholder="e.g. Near Main Gate">
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="form-label">Google Maps Link (Optional)</label>
+              <input type="url" id="settingMapsUrl" class="form-input" placeholder="https://maps.google.com/...">
             </div>
           </div>
 
-          <!-- Checkout & Counter Modes -->
-          <div class="dash-card">
-            <h3 class="dash-card-title">Counter Checkout Mode</h3>
-            <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">Manage direct cash &amp; counter UPI orders seamlessly</div>
-            
-            <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 18px;">
-              <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer;">
-                <input type="checkbox" id="settingPayAtCounter" checked style="width: 18px; height: 18px; margin-top: 2px;">
-                <div>
-                  <div style="font-size: 13.5px; font-weight: 700; color: var(--text-main);">Pay at Counter (Cash &amp; Desk UPI)</div>
-                  <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">Customers submit documents via QR or Android Share app and pay cash or scan your counter UPI directly at your desk.</div>
-                </div>
+          <!-- Pricing & Customer Options Card -->
+          <div class="card" style="margin-bottom:0;">
+            <h3 class="card-title">Per-Page Pricing &amp; Options</h3>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <div class="form-group">
+                <label class="form-label">B&amp;W Rate (₹/page)</label>
+                <input type="number" step="0.25" min="0" id="settingBwRate" class="form-input" value="1.50">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Color Rate (₹/page)</label>
+                <input type="number" step="0.50" min="0" id="settingColorRate" class="form-input" value="5.00">
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <div class="form-group">
+                <label class="form-label">Duplex Discount (₹/pg)</label>
+                <input type="number" step="0.25" min="0" id="settingDuplexDiscount" class="form-input" value="0.00">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Max Copies / Order</label>
+                <input type="number" min="1" max="99" id="settingMaxCopies" class="form-input" value="10">
+              </div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; display:flex; flex-direction:column; gap:10px;">
+              <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size:13px; font-weight:600;">
+                <input type="checkbox" id="settingPayAtCounter" checked style="width: 17px; height: 17px;">
+                <span>Accept Counter Orders (Cash &amp; Desk UPI)</span>
               </label>
+              <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size:13px; font-weight:600;">
+                <input type="checkbox" id="settingRequireName" style="width: 17px; height: 17px;">
+                <span>Require Customer Pickup Name</span>
+              </label>
+              <div style="border-top:1px solid var(--border);padding-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12.5px;">
+                <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="settingAllowBW" checked> Allow B&amp;W</label>
+                <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="settingAllowColor" checked> Allow Color</label>
+                <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="settingAllowSimplex" checked> Single Side</label>
+                <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="settingAllowDuplex" checked> Both Sides</label>
+                <label style="display:flex;align-items:center;gap:6px;grid-column:1/-1;"><input type="checkbox" id="settingAllow2on1" checked> Allow 2-on-1 &amp; Doc Merge</label>
+              </div>
             </div>
 
             <button onclick="savePortalSettings()" class="btn btn-primary" style="width: 100%; justify-content: center;" id="btnSavePortalSettings">Save Store Settings</button>
           </div>
 
-        </div>
-
-        <!-- Desktop Station Integration Box -->
-        <div class="dash-card" style="margin-top: 20px;">
-          <h3 class="dash-card-title">Desktop Station Integration</h3>
-          <div style="font-size: 13px; color: var(--text-muted); margin-bottom: 14px;">Use these credentials to connect the Windows Desktop Station App to your online shop.</div>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-            <div class="form-group">
-              <label class="form-label">Shop Slug</label>
-              <input type="text" id="settingShopSlugDisplay" class="form-input" readonly style="background: #f1f5f9; font-family: monospace;">
-            </div>
-            <div class="form-group">
-              <label class="form-label">Desktop Agent Key</label>
-              <div style="display: flex; gap: 8px;">
-                <input type="text" id="settingStationTokenDisplay" class="form-input" readonly style="background: #f1f5f9; font-family: monospace;" value="agt_verified">
-                <button onclick="copyStationToken()" class="btn btn-secondary" style="flex-shrink: 0;">Copy Key</button>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -559,18 +605,20 @@
   <script>
     let currentSlug = localStorage.getItem('qrprintdesk_vendor_slug') || '';
     let currentPin = localStorage.getItem('qrprintdesk_vendor_pin') || '';
+    let currentToken = localStorage.getItem('qrprintdesk_agent_token') || '';
     let currentPortalTab = 'plans';
     let currentAnalyticsPeriod = 'today';
     let currentBillingCycle = 'monthly';
+    let billingCycleInitialized = false;
     let currentShopInfo = null;
     let subscriptionData = null;
 
     function getVendorHeaders() {
-      return {
-        'Content-Type': 'application/json',
-        'x-shop-slug': currentSlug,
-        'x-shop-pin': currentPin
-      };
+      const hdrs = { 'Content-Type': 'application/json' };
+      if (currentToken) hdrs['Authorization'] = 'Bearer ' + currentToken;
+      if (currentSlug) hdrs['x-shop-slug'] = currentSlug;
+      if (currentPin) hdrs['x-shop-pin'] = currentPin;
+      return hdrs;
     }
 
     function switchPortalTab(tab) {
@@ -594,16 +642,30 @@
         const data = await res.json();
         if (data && data.shop) {
           const s = data.shop;
+          if (document.getElementById('settingShopName')) document.getElementById('settingShopName').value = s.name || '';
+          const slugDisplay = document.getElementById('settingShopSlugDisplay');
+          if (slugDisplay) slugDisplay.value = s.slug || currentSlug;
+          if (document.getElementById('settingContactPhone')) document.getElementById('settingContactPhone').value = s.contactPhone || '';
+          if (document.getElementById('settingStoreAddress')) document.getElementById('settingStoreAddress').value = s.location?.address || '';
+          if (document.getElementById('settingMapsUrl')) document.getElementById('settingMapsUrl').value = s.location?.mapsUrl || '';
+
           if (s.pricing) {
-            document.getElementById('settingBwRate').value = ((s.pricing.bwPerPagePaise || 200) / 100).toFixed(2);
-            document.getElementById('settingColorRate').value = ((s.pricing.colorPerPagePaise || 1000) / 100).toFixed(2);
-            document.getElementById('settingDuplexDiscount').value = ((s.pricing.duplexDiscountPaise || 50) / 100).toFixed(2);
+            const bwPaise = s.pricing.bwPerPagePaise ?? 150;
+            const colorPaise = s.pricing.colorPerPagePaise ?? 500;
+            const duplexPaise = s.pricing.duplexDiscountPaise ?? 0;
+            document.getElementById('settingBwRate').value = (bwPaise / 100).toFixed(2);
+            document.getElementById('settingColorRate').value = (colorPaise / 100).toFixed(2);
+            document.getElementById('settingDuplexDiscount').value = (duplexPaise / 100).toFixed(2);
           }
           document.getElementById('settingPayAtCounter').checked = s.payAtCounter !== false;
-          document.getElementById('settingShopSlugDisplay').value = s.slug || currentSlug;
-          
-          const storedToken = localStorage.getItem('qrprintdesk_agent_token') || 'agt_verified_connected';
-          document.getElementById('settingStationTokenDisplay').value = storedToken;
+          if (document.getElementById('settingRequireName')) document.getElementById('settingRequireName').checked = s.requireCustomerName === true;
+          const po = s.printOptions || {};
+          if (document.getElementById('settingMaxCopies')) document.getElementById('settingMaxCopies').value = po.maxCopies || 10;
+          if (document.getElementById('settingAllowBW')) document.getElementById('settingAllowBW').checked = po.allowBW !== false;
+          if (document.getElementById('settingAllowColor')) document.getElementById('settingAllowColor').checked = po.allowColor !== false;
+          if (document.getElementById('settingAllowSimplex')) document.getElementById('settingAllowSimplex').checked = po.allowSimplex !== false;
+          if (document.getElementById('settingAllowDuplex')) document.getElementById('settingAllowDuplex').checked = po.allowDuplexLong !== false;
+          if (document.getElementById('settingAllow2on1')) document.getElementById('settingAllow2on1').checked = po.allow2on1 !== false;
         }
       } catch (err) {
         console.error('Failed to load store settings:', err);
@@ -615,26 +677,64 @@
       btn.disabled = true;
       btn.innerText = 'Saving...';
       try {
-        const bwPrice = parseFloat(document.getElementById('settingBwRate').value) || 2.0;
-        const colorPrice = parseFloat(document.getElementById('settingColorRate').value) || 10.0;
-        const duplexDisc = parseFloat(document.getElementById('settingDuplexDiscount').value) || 0.5;
+        const shopName = document.getElementById('settingShopName')?.value.trim();
+        const shopSlug = document.getElementById('settingShopSlugDisplay')?.value.trim();
+        const contactPhone = document.getElementById('settingContactPhone')?.value.trim() || '';
+        const address = document.getElementById('settingStoreAddress')?.value.trim() || '';
+        const mapsUrl = document.getElementById('settingMapsUrl')?.value.trim() || '';
+        const rawBw = parseFloat(document.getElementById('settingBwRate').value);
+        const rawColor = parseFloat(document.getElementById('settingColorRate').value);
+        const rawDuplex = parseFloat(document.getElementById('settingDuplexDiscount').value);
+        const rawMax = parseInt(document.getElementById('settingMaxCopies')?.value || '10', 10);
+
+        const bwPrice = (Number.isFinite(rawBw) && rawBw >= 0) ? rawBw : 1.5;
+        const colorPrice = (Number.isFinite(rawColor) && rawColor >= 0) ? rawColor : 5.0;
+        const duplexDisc = (Number.isFinite(rawDuplex) && rawDuplex >= 0) ? rawDuplex : 0;
+        const maxCopies = (Number.isFinite(rawMax) && rawMax >= 1) ? rawMax : 10;
         const payAtCounter = document.getElementById('settingPayAtCounter').checked;
+        const requireCustomerName = document.getElementById('settingRequireName')?.checked === true;
+
+        const allowBW = document.getElementById('settingAllowBW')?.checked !== false;
+        const allowColor = document.getElementById('settingAllowColor')?.checked !== false;
+        const allowSimplex = document.getElementById('settingAllowSimplex')?.checked !== false;
+        const allowDuplexLong = document.getElementById('settingAllowDuplex')?.checked !== false;
+        const allow2on1 = document.getElementById('settingAllow2on1')?.checked !== false;
+
+        if (!allowBW && !allowColor) throw new Error('Allow at least one color mode (B&W or Color).');
+        if (!allowSimplex && !allowDuplexLong) throw new Error('Allow at least one sides mode (Single Side or Both Sides).');
+
+        const locPayload = (mapsUrl || address) ? { mapsUrl, address } : null;
 
         const res = await fetch('/api/vendor/settings', {
           method: 'PUT',
           headers: getVendorHeaders(),
           body: JSON.stringify({
+            shopName: shopName || undefined,
+            shopSlug: shopSlug || undefined,
+            contactPhone,
+            location: locPayload,
             bwPerPagePaise: Math.round(bwPrice * 100),
             colorPerPagePaise: Math.round(colorPrice * 100),
             duplexDiscountPaise: Math.round(duplexDisc * 100),
-            payAtCounter: payAtCounter,
-            enableOnlinePayment: false
+            requireCustomerName,
+            payAtCounter,
+            enableOnlinePayment: false,
+            printOptions: { allowBW, allowColor, allowSimplex, allowDuplexLong, allow2on1, maxCopies }
           })
         });
 
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Failed to save settings');
-        alert('Store settings successfully updated!');
+        if (data.shop?.slug) {
+          currentSlug = data.shop.slug;
+          localStorage.setItem('qrprintdesk_vendor_slug', currentSlug);
+          document.getElementById('shopSlugPill').textContent = 'shop: ' + currentSlug;
+        }
+        if (data.shop?.name) {
+          document.getElementById('shopTitleName').textContent = data.shop.name;
+        }
+        await loadPortalSettings();
+        alert('Store settings successfully saved and synced!');
       } catch (err) {
         alert('Settings Error: ' + err.message);
       } finally {
@@ -643,36 +743,110 @@
       }
     }
 
-    function copyStationToken() {
-      const token = document.getElementById('settingStationTokenDisplay').value;
-      if (!token) return;
-      navigator.clipboard.writeText(token).then(() => {
-        alert('Desktop Station Key copied to clipboard! Paste it into the Vendor Desktop App settings.');
-      }).catch(() => {
-        prompt('Copy your Desktop Station Key:', token);
-      });
+    function renderPortalPlansGrid() {
+      if (!subscriptionData) return;
+      const plans = subscriptionData.plans || {};
+      const policy = subscriptionData.billingPolicy || { allowedBillingCycles: 'both', defaultBillingCycle: 'monthly' };
+      const sub = subscriptionData.subscription || {};
+
+      if (policy.allowedBillingCycles === 'yearly_only') currentBillingCycle = 'yearly';
+      else if (policy.allowedBillingCycles === 'monthly_only') currentBillingCycle = 'monthly';
+
+      const mBtn = document.getElementById('btnCycleMonthly');
+      const yBtn = document.getElementById('btnCycleYearly');
+      const cLabel = document.getElementById('portalCycleLabel');
+      const saveTag = document.getElementById('portalAnnualSaveTag');
+
+      if (mBtn && yBtn) {
+        if (policy.allowedBillingCycles === 'yearly_only') {
+          mBtn.style.display = 'none';
+          yBtn.style.display = 'inline-flex';
+          yBtn.classList.add('active');
+          if (cLabel) cLabel.textContent = 'Billing Plan:';
+        } else if (policy.allowedBillingCycles === 'monthly_only') {
+          mBtn.style.display = 'inline-flex';
+          mBtn.classList.add('active');
+          yBtn.style.display = 'none';
+          if (cLabel) cLabel.textContent = 'Billing Plan:';
+        } else {
+          mBtn.style.display = 'inline-flex';
+          yBtn.style.display = 'inline-flex';
+          mBtn.classList.toggle('active', currentBillingCycle === 'monthly');
+          yBtn.classList.toggle('active', currentBillingCycle === 'yearly');
+          if (cLabel) cLabel.textContent = 'Billing Cycle:';
+        }
+      }
+
+      const maxAnnualSave = Math.max(
+        0,
+        ...['STARTER', 'GROWTH', 'ENTERPRISE'].map(k => plans[k]?.annualSavingsVsMonthlyPercent || 0)
+      );
+      if (saveTag) {
+        saveTag.textContent = maxAnnualSave > 0 ? `Save up to ${maxAnnualSave}%` : 'Annual Plan';
+      }
+
+      const grid = document.getElementById('portalPlansGrid');
+      if (!grid) return;
+
+      const keys = ['FREE', 'STARTER', 'GROWTH', 'ENTERPRISE'].filter(k => plans[k] && plans[k].enabled !== false);
+      grid.innerHTML = keys.map(k => {
+        const p = plans[k];
+        const isCurrent = sub.plan === k;
+        const isFree = k === 'FREE';
+        const isYearly = currentBillingCycle === 'yearly';
+
+        const regularPrice = isFree ? 0 : (isYearly ? p.yearlyPriceRupees : p.monthlyPriceRupees);
+        const effPrice = isFree ? 0 : (isYearly ? p.effectiveYearlyPriceRupees : p.effectiveMonthlyPriceRupees);
+        const discPct = isFree ? 0 : (isYearly ? (p.yearlyDiscountPercent || 0) : (p.monthlyDiscountPercent || 0));
+        const unitLabel = isFree ? '/ month' : (isYearly ? '/ year' : '/ month');
+
+        let hintHtml = '';
+        if (!isFree) {
+          if (isYearly && p.annualSavingsVsMonthlyPercent > 0) {
+            hintHtml = `<div style="font-size:11.5px;color:#059669;font-weight:700;margin-top:3px;">₹${Math.round(effPrice / 12)}/mo effective (${p.annualSavingsVsMonthlyPercent}% off vs monthly)</div>`;
+          } else if (!isYearly && policy.allowedBillingCycles === 'both') {
+            hintHtml = `<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;">or ₹${p.effectiveYearlyPriceRupees} / year</div>`;
+          }
+        }
+
+        const strikeHtml = (!isFree && discPct > 0)
+          ? `<span style="font-size:15px;color:var(--text-dim);text-decoration:line-through;margin-right:6px;">₹${regularPrice}</span>`
+          : '';
+        const badgeHtml = (!isFree && discPct > 0)
+          ? `<span class="save-tag" style="margin-left:6px;">${discPct}% OFF</span>`
+          : '';
+
+        const limitLabel = p.monthlyOrderLimit >= 999999 ? 'Unlimited orders / mo' : `Up to ${p.monthlyOrderLimit} orders / mo`;
+        const featList = Array.isArray(p.features) && p.features.length > 0
+          ? p.features.map((f, idx) => `<li><span class="plan-check">✓</span> ${idx === 0 ? `<strong>${limitLabel}</strong>` : f}</li>`).join('')
+          : `<li><span class="plan-check">✓</span> <strong>${limitLabel}</strong></li>`;
+
+        return `
+          <div class="plan-card ${p.popular ? 'popular' : ''} ${isCurrent ? 'current' : ''}">
+            ${p.popular ? '<div class="plan-pop-tag">Most Popular</div>' : ''}
+            <div>
+              <div class="plan-name">${p.name}</div>
+              <div style="margin-bottom: 12px;">
+                <div>${strikeHtml}<span class="plan-price-num">₹${effPrice}</span> <span class="plan-price-sub">${unitLabel}</span>${badgeHtml}</div>
+                ${hintHtml}
+              </div>
+              <ul class="plan-feature-list">${featList}</ul>
+            </div>
+            ${isFree
+              ? `<button class="btn btn-secondary" style="width: 100%; justify-content: center;" disabled>${isCurrent ? 'Current Plan' : 'Free Baseline'}</button>`
+              : `<button onclick="upgradePlan('${k}')" class="btn btn-primary" style="width: 100%; justify-content: center;">${isCurrent ? 'Renew / Extend ' + p.name : 'Upgrade to ' + p.name + ' &rarr;'}</button>`
+            }
+          </div>
+        `;
+      }).join('');
     }
 
     function setBillingCycle(cycle) {
+      const policy = subscriptionData?.billingPolicy?.allowedBillingCycles || 'both';
+      if (policy === 'yearly_only') cycle = 'yearly';
+      if (policy === 'monthly_only') cycle = 'monthly';
       currentBillingCycle = cycle;
-      document.getElementById('btnCycleMonthly').classList.toggle('active', cycle === 'monthly');
-      document.getElementById('btnCycleYearly').classList.toggle('active', cycle === 'yearly');
-
-      if (cycle === 'yearly') {
-        document.getElementById('priceStarterNum').textContent = '₹1,299';
-        document.getElementById('priceStarterSub').textContent = '/ year (₹108/mo)';
-        document.getElementById('priceGrowthNum').textContent = '₹2,999';
-        document.getElementById('priceGrowthSub').textContent = '/ year (₹249/mo)';
-        document.getElementById('priceEnterpriseNum').textContent = '₹5,999';
-        document.getElementById('priceEnterpriseSub').textContent = '/ year (₹499/mo)';
-      } else {
-        document.getElementById('priceStarterNum').textContent = '₹149';
-        document.getElementById('priceStarterSub').textContent = '/ month';
-        document.getElementById('priceGrowthNum').textContent = '₹349';
-        document.getElementById('priceGrowthSub').textContent = '/ month';
-        document.getElementById('priceEnterpriseNum').textContent = '₹699';
-        document.getElementById('priceEnterpriseSub').textContent = '/ month';
-      }
+      renderPortalPlansGrid();
     }
 
     // ── Google OAuth Sign-in Handlers ────────────────────────────────────────
@@ -688,25 +862,37 @@
         if (!res.ok) throw new Error(data.error || 'Google login failed');
 
         currentSlug = data.shopSlug;
+        currentToken = data.agentToken || '';
         localStorage.setItem('qrprintdesk_vendor_slug', data.shopSlug);
+        if (currentToken) localStorage.setItem('qrprintdesk_agent_token', currentToken);
         showPortal(data);
-        checkDesktopLoopbackPairing(data);
       } catch (err) {
         alert('Google Sign-In Error: ' + err.message);
       }
     }
 
+    let desktopPairCompleted = false;
+
     async function checkDesktopLoopbackPairing(authData) {
+      if (desktopPairCompleted) return;
       const urlParams = new URLSearchParams(window.location.search);
       const desktopPort = urlParams.get('desktop_login') || urlParams.get('desktop_port');
-      if (desktopPort && authData) {
+      if (desktopPort && authData && authData.agentToken) {
         try {
-          await fetch(`http://127.0.0.1:${desktopPort}/callback`, {
+          const resp = await fetch(`http://127.0.0.1:${desktopPort}/callback`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(authData)
           });
-          alert(`Print Station Connected!\n\nStore: ${authData.shopName || authData.name || 'Your Shop'}\nYou can now switch back to the Desktop App.`);
+          if (resp.ok) {
+            desktopPairCompleted = true;
+            const linkedBanner = document.getElementById('desktopLinkedBanner');
+            const linkedText = document.getElementById('desktopLinkedBannerText');
+            if (linkedText) {
+              linkedText.textContent = `Desktop App connected to ${authData.shopName || authData.name || 'your shop'}! You can return to QrPrintDesk Desktop.`;
+            }
+            if (linkedBanner) linkedBanner.style.display = 'flex';
+          }
         } catch (e) {
           console.warn('Could not post to desktop loopback:', e);
         }
@@ -741,14 +927,18 @@
           const loginData = await loginRes.json();
           currentSlug = loginData.shopSlug;
           currentPin = '1234';
+          currentToken = loginData.agentToken || '';
           localStorage.setItem('qrprintdesk_vendor_slug', currentSlug);
           localStorage.setItem('qrprintdesk_vendor_pin', '1234');
+          if (currentToken) localStorage.setItem('qrprintdesk_agent_token', currentToken);
           showPortal(loginData);
         } else if (res.ok) {
           currentSlug = data.shopSlug;
           currentPin = '1234';
+          currentToken = data.agentToken || '';
           localStorage.setItem('qrprintdesk_vendor_slug', currentSlug);
           localStorage.setItem('qrprintdesk_vendor_pin', '1234');
+          if (currentToken) localStorage.setItem('qrprintdesk_agent_token', currentToken);
           showPortal(data);
         } else {
           throw new Error(data.error || 'Failed');
@@ -791,10 +981,41 @@
     function handleLogout() {
       localStorage.removeItem('qrprintdesk_vendor_slug');
       localStorage.removeItem('qrprintdesk_vendor_pin');
+      localStorage.removeItem('qrprintdesk_agent_token');
       currentSlug = '';
       currentPin = '';
+      currentToken = '';
+      billingCycleInitialized = false;
       document.getElementById('portalSection').style.display = 'none';
       document.getElementById('loginSection').style.display = 'block';
+    }
+
+    async function loadPortalOverview() {
+      try {
+        const res = await fetch('/api/vendor/dashboard', { headers: getVendorHeaders() });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.shop?.name) {
+          document.getElementById('shopTitleName').textContent = data.shop.name;
+        }
+        if (data?.shop?.slug) {
+          currentSlug = data.shop.slug;
+          document.getElementById('shopSlugPill').textContent = 'shop: ' + currentSlug;
+        }
+        if (data?.shop?.ownerEmail) {
+          document.getElementById('shopOwnerEmailSub').textContent = data.shop.ownerEmail;
+        }
+        if (data?.stats) {
+          const st = data.stats;
+          if (document.getElementById('portalDashTodayOrders')) document.getElementById('portalDashTodayOrders').textContent = st.todayOrders ?? 0;
+          if (document.getElementById('portalDashPendingJobs')) document.getElementById('portalDashPendingJobs').textContent = st.pendingJobs ?? 0;
+          if (document.getElementById('portalDashCompletedToday')) document.getElementById('portalDashCompletedToday').textContent = st.completedTodayJobs ?? 0;
+          if (document.getElementById('portalDashRevenueToday')) document.getElementById('portalDashRevenueToday').textContent = '₹' + (st.revenueTodayRupees ?? '0.00');
+          if (document.getElementById('portalDashTotalOrders')) document.getElementById('portalDashTotalOrders').textContent = st.totalOrders ?? 0;
+        }
+      } catch (err) {
+        console.warn('loadPortalOverview error:', err);
+      }
     }
 
     function showPortal(shopInfo) {
@@ -813,6 +1034,8 @@
         document.getElementById('upgradeSuccessBanner').style.display = 'flex';
         window.history.replaceState({}, document.title, window.location.pathname);
       }
+
+      loadPortalOverview();
 
       const targetTab = urlParams.get('tab');
       if (targetTab && ['plans', 'analytics', 'settings'].includes(targetTab)) {
@@ -864,7 +1087,8 @@
           } else {
             billingTbody.innerHTML = hist.map(h => {
               const dt = h.date ? new Date(h.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
-              const exp = h.validUntil ? new Date(h.validUntil).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+              const expRaw = h.validUntil || h.expiryDate;
+              const exp = expRaw ? new Date(expRaw).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
               return `<tr>
                 <td>${dt}</td>
                 <td><strong>${h.planName || h.plan || '-'}</strong></td>
@@ -876,7 +1100,7 @@
             }).join('');
           }
         }
-        
+
         const bar = document.getElementById('usageProgressBar');
         bar.style.width = Math.min(100, pct) + '%';
         bar.className = 'usage-bar' + (pct >= 100 ? ' danger' : (pct >= 80 ? ' warning' : ''));
@@ -894,15 +1118,18 @@
           msg.style.color = 'var(--success)';
         }
 
-        // Highlight current plan card
-        ['cardPlanFree', 'cardPlanStarter', 'cardPlanGrowth', 'cardPlanEnterprise'].forEach(id => {
-          document.getElementById(id).classList.remove('current');
-        });
-
-        if (sub.plan === 'FREE') document.getElementById('cardPlanFree').classList.add('current');
-        else if (sub.plan === 'STARTER') document.getElementById('cardPlanStarter').classList.add('current');
-        else if (sub.plan === 'GROWTH') document.getElementById('cardPlanGrowth').classList.add('current');
-        else if (sub.plan === 'ENTERPRISE') document.getElementById('cardPlanEnterprise').classList.add('current');
+        // Apply billing policy default once on load (or honour forced cycle from URL)
+        const pol = data.billingPolicy || { allowedBillingCycles: 'both', defaultBillingCycle: 'monthly' };
+        if (!billingCycleInitialized) {
+          const qpCycle = new URLSearchParams(window.location.search).get('cycle');
+          if (qpCycle === 'yearly' || qpCycle === 'monthly') {
+            currentBillingCycle = qpCycle;
+          } else {
+            currentBillingCycle = pol.defaultBillingCycle || 'monthly';
+          }
+          billingCycleInitialized = true;
+        }
+        renderPortalPlansGrid();
 
       } catch (err) {
         console.error('loadSubscription error:', err);
@@ -948,14 +1175,15 @@
     function setAnalyticsPeriod(period) {
       currentAnalyticsPeriod = period;
       document.getElementById('btnPeriodToday').classList.toggle('active', period === 'today');
-      document.getElementById('btnPeriod7d').classList.toggle('active', period === '7d');
-      document.getElementById('btnPeriod30d').classList.toggle('active', period === '30d');
+      if (document.getElementById('btnPeriodWeek')) document.getElementById('btnPeriodWeek').classList.toggle('active', period === 'week');
+      if (document.getElementById('btnPeriodMonth')) document.getElementById('btnPeriodMonth').classList.toggle('active', period === 'month');
+      if (document.getElementById('btnPeriodAll')) document.getElementById('btnPeriodAll').classList.toggle('active', period === 'all');
       loadPortalAnalytics(period);
     }
 
     async function loadPortalAnalytics(period) {
       try {
-        const apiPeriod = period === '7d' ? 'week' : (period === '30d' ? 'month' : 'today');
+        const apiPeriod = ['today', 'week', 'month', 'all'].includes(period) ? period : 'today';
         const res = await fetch(`/api/vendor/analytics?period=${apiPeriod}`, { headers: getVendorHeaders() });
         if (!res.ok) return;
         const data = await res.json();
@@ -967,8 +1195,36 @@
         document.getElementById('anTotalOrders').textContent = s.totalOrders || 0;
         document.getElementById('anGrossRev').textContent = '₹' + (s.grossRupees || '0.00');
         document.getElementById('anNetRev').textContent = '₹' + (s.grossRupees || '0.00');
-        document.getElementById('anTotalPages').textContent = v.totalPages || 0;
+        if (document.getElementById('anTotalPagesSub')) document.getElementById('anTotalPagesSub').textContent = `${v.totalPages || 0} pages total`;
+        if (document.getElementById('anAvgOrder')) document.getElementById('anAvgOrder').textContent = '₹' + (s.avgOrderRupees || '0.00');
         document.getElementById('anAvgPages').textContent = `${data.xeroxMetrics?.avgJobSizePages || '0.0'} pages / order avg`;
+        if (document.getElementById('anVelocity')) document.getElementById('anVelocity').textContent = data.xeroxMetrics?.pagesPerMinute || '0.00';
+        if (document.getElementById('anVelocitySub')) document.getElementById('anVelocitySub').textContent = `${data.xeroxMetrics?.pagesPerHour || 0} pg/hr rate`;
+        if (document.getElementById('anRepeatCust')) document.getElementById('anRepeatCust').textContent = `${data.customers?.returningRatePercent || 0}%`;
+        if (document.getElementById('anRepeatSub')) document.getElementById('anRepeatSub').textContent = `${data.customers?.returningCustomers || 0} repeat visits`;
+
+        const totalP = v.totalPages || (v.bwPages + v.colorPages) || 1;
+        const bwPct = Math.round(((v.bwPages || 0) / totalP) * 100);
+        const colPct = 100 - bwPct;
+        if (document.getElementById('anBwBar')) document.getElementById('anBwBar').style.width = bwPct + '%';
+        if (document.getElementById('anColorBar')) document.getElementById('anColorBar').style.width = colPct + '%';
+        if (document.getElementById('anBwPages')) document.getElementById('anBwPages').textContent = `${v.bwPages || 0} pages (${bwPct}%)`;
+        if (document.getElementById('anColorPages')) document.getElementById('anColorPages').textContent = `${v.colorPages || 0} pages (${colPct}%)`;
+
+        const totSh = (v.duplexSheets + v.simplexSheets) || 1;
+        const dupPct = Math.round(((v.duplexSheets || 0) / totSh) * 100);
+        if (document.getElementById('anDuplexBar')) document.getElementById('anDuplexBar').style.width = dupPct + '%';
+        if (document.getElementById('anSimplexBar')) document.getElementById('anSimplexBar').style.width = (100 - dupPct) + '%';
+        if (document.getElementById('anDuplexSheets')) document.getElementById('anDuplexSheets').textContent = `${v.duplexSheets || 0} sheets (${dupPct}%)`;
+        if (document.getElementById('anSavedSheets')) document.getElementById('anSavedSheets').textContent = `${v.paperSheetsSaved || 0} sheets`;
+
+        const pmt = data.payments || {};
+        const totPay = (pmt.counterCashOrders + pmt.onlineUpiOrders) || 1;
+        const cashPct = Math.round(((pmt.counterCashOrders || 0) / totPay) * 100);
+        if (document.getElementById('anCashBar')) document.getElementById('anCashBar').style.width = cashPct + '%';
+        if (document.getElementById('anUpiBar')) document.getElementById('anUpiBar').style.width = (100 - cashPct) + '%';
+        if (document.getElementById('anCashText')) document.getElementById('anCashText').textContent = `₹${pmt.counterCashRupees || '0.00'} (${pmt.counterCashOrders || 0})`;
+        if (document.getElementById('anUpiText')) document.getElementById('anUpiText').textContent = `₹${pmt.onlineUpiRupees || '0.00'} (${pmt.onlineUpiOrders || 0})`;
 
         document.getElementById('rushHoursBadge').textContent = `Peak Rush: ${r.peakHourLabel || '--'}`;
 
@@ -1016,6 +1272,35 @@
             </tr>
           `).join('');
         }
+
+        // Load Monthly Archive (Last 12 Months)
+        const mTbody = document.getElementById('anMonthlyTableBody');
+        if (mTbody) {
+          try {
+            const mRes = await fetch('/api/vendor/analytics/monthly', { headers: getVendorHeaders() });
+            if (mRes.ok) {
+              const mData = await mRes.json();
+              const months = mData.months || [];
+              if (months.length === 0) {
+                mTbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-dim);padding:18px;">No monthly archive data yet.</td></tr>';
+              } else {
+                mTbody.innerHTML = months.map(m => `
+                  <tr>
+                    <td style="font-weight:700;">${m.yearMonth}</td>
+                    <td>${m.totalOrders}</td>
+                    <td>${m.totalPages || 0}</td>
+                    <td>${m.bwPages}</td>
+                    <td style="color:var(--primary);">${m.colorPages}</td>
+                    <td>₹${m.grossRupees}</td>
+                    <td style="color:var(--success);font-weight:700;">₹${m.grossRupees}</td>
+                  </tr>
+                `).join('');
+              }
+            }
+          } catch (mErr) {
+            console.warn('Monthly analytics fetch error:', mErr);
+          }
+        }
       } catch (err) {
         console.error('loadPortalAnalytics error:', err);
       }
@@ -1023,12 +1308,38 @@
 
     // Auto-login if credentials exist in localStorage or fill from URL
     const initialParams = new URLSearchParams(window.location.search);
+    const desktopLoginPort = initialParams.get('desktop_login') || initialParams.get('desktop_port');
+    if (desktopLoginPort) {
+      const linkBanner = document.getElementById('desktopLinkingBanner');
+      if (linkBanner) linkBanner.style.display = 'block';
+    }
+
     const shopFromUrl = initialParams.get('shop');
     if (shopFromUrl && !currentSlug) {
       document.getElementById('loginSlug').value = shopFromUrl;
     }
 
-    if (currentSlug && currentPin) {
+    if (currentToken && !desktopLoginPort) {
+      (async () => {
+        try {
+          const res = await fetch('/api/vendor/dashboard', { headers: getVendorHeaders() });
+          if (res.ok) {
+            const dash = await res.json();
+            if (dash?.shop) {
+              currentSlug = dash.shop.slug || currentSlug;
+              localStorage.setItem('qrprintdesk_vendor_slug', currentSlug);
+              showPortal(dash.shop);
+              return;
+            }
+          }
+        } catch (_) {}
+        if (currentSlug && currentPin) {
+          document.getElementById('loginSlug').value = currentSlug;
+          document.getElementById('loginPin').value = currentPin;
+          handleLogin();
+        }
+      })();
+    } else if (currentSlug && currentPin && !desktopLoginPort) {
       document.getElementById('loginSlug').value = currentSlug;
       document.getElementById('loginPin').value = currentPin;
       handleLogin();
