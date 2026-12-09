@@ -2,6 +2,7 @@ package in.qrprintdesk.customer;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -423,13 +424,92 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView wv, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (filePathCallback != null) filePathCallback.onReceiveValue(null);
                 filePathCallback = cb;
-                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("*/*");
-                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/*"});
-                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                startActivityForResult(Intent.createChooser(intent, "Select Documents or Photos"), REQ_FILE_CHOOSER);
-                return true;
+
+                boolean allowMultiple = params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                String[] acceptTypes = params != null ? params.getAcceptTypes() : new String[0];
+                boolean wantsImage = false;
+                boolean wantsPdf = false;
+                if (acceptTypes != null) {
+                    for (String t : acceptTypes) {
+                        if (t == null) continue;
+                        String low = t.toLowerCase();
+                        if (low.contains("image") || low.contains(".jpg") || low.contains(".jpeg") || low.contains(".png") || low.contains(".webp")) {
+                            wantsImage = true;
+                        }
+                        if (low.contains("pdf") || low.contains("document") || low.contains(".doc")) {
+                            wantsPdf = true;
+                        }
+                    }
+                }
+
+                try {
+                    if (wantsImage && !wantsPdf) {
+                        // Photos & ID Card slots: open Gallery / Photo Picker directly (not generic Downloads folder)
+                        Intent pickIntent = null;
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            Intent photoPicker = new Intent(MediaStore.ACTION_PICK_IMAGES);
+                            if (allowMultiple) {
+                                photoPicker.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 20);
+                            }
+                            if (photoPicker.resolveActivity(getPackageManager()) != null) {
+                                pickIntent = photoPicker;
+                            }
+                        }
+                        if (pickIntent == null) {
+                            Intent gallery = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                            gallery.setType("image/*");
+                            if (allowMultiple) gallery.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                            if (gallery.resolveActivity(getPackageManager()) != null) {
+                                pickIntent = gallery;
+                            }
+                        }
+                        if (pickIntent == null) {
+                            Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                            fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                            fallback.setType("image/*");
+                            if (allowMultiple) fallback.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                            pickIntent = Intent.createChooser(fallback, "Select Photos from Gallery");
+                        }
+                        startActivityForResult(pickIntent, REQ_FILE_CHOOSER);
+                        return true;
+                    }
+
+                    if (wantsPdf && !wantsImage) {
+                        // PDF & Docs: open system Documents / Files browser filtered cleanly to PDFs
+                        Intent docIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                        docIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                        docIntent.setType("application/pdf");
+                        if (allowMultiple) docIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                        startActivityForResult(Intent.createChooser(docIntent, "Select PDF Document"), REQ_FILE_CHOOSER);
+                        return true;
+                    }
+
+                    Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/*"});
+                    if (allowMultiple) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    startActivityForResult(Intent.createChooser(intent, "Select Documents or Photos"), REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    if (filePathCallback != null) {
+                        filePathCallback.onReceiveValue(null);
+                        filePathCallback = null;
+                    }
+                    Toast.makeText(MainActivity.this, "Could not open picker: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    return false;
+                }
+            }
+        });
+
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+            if (url != null && url.startsWith("data:application/pdf;base64,")) {
+                String b64 = url.substring("data:application/pdf;base64,".length());
+                new AndroidPrintBridge().savePdfReceipt("Receipt_" + System.currentTimeMillis() + ".pdf", b64);
+            } else if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) {}
             }
         });
 
@@ -699,49 +779,106 @@ public class MainActivity extends Activity {
                         ? "Receipt_" + System.currentTimeMillis() + ".pdf"
                         : filename.replaceAll("[^a-zA-Z0-9._-]", "_");
                     if (!safeName.toLowerCase().endsWith(".pdf")) safeName += ".pdf";
-                    byte[] bytes = Base64.decode(base64Pdf, Base64.DEFAULT);
-                    Uri savedUri = null;
 
+                    String cleanB64 = base64Pdf == null ? "" : base64Pdf.replaceFirst("^data:[^;]+;base64,", "").trim();
+                    byte[] bytes = Base64.decode(cleanB64, Base64.DEFAULT);
+
+                    // 1. Always write shareable copy into cache/receipts served via ReceiptFileProvider
+                    File cacheReceipts = new File(getCacheDir(), "receipts");
+                    if (!cacheReceipts.exists()) cacheReceipts.mkdirs();
+                    File cachePdf = new File(cacheReceipts, safeName);
+                    try (FileOutputStream fos = new FileOutputStream(cachePdf)) {
+                        fos.write(bytes);
+                    }
+                    Uri providerUri = Uri.parse("content://" + getPackageName() + ".receiptprovider/" + Uri.encode(safeName));
+
+                    // 2. Also persist into public Downloads folder
+                    Uri mediaUri = null;
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ContentResolver cr = getContentResolver();
                         ContentValues cv = new ContentValues();
                         cv.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
                         cv.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
                         cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/QrPrintDesk");
-                        ContentResolver cr = getContentResolver();
-                        savedUri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-                        if (savedUri != null) {
-                            try (OutputStream os = cr.openOutputStream(savedUri)) {
-                                if (os != null) os.write(bytes);
-                            }
-                        }
-                    } else {
-                        File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                        if (dir == null) dir = getCacheDir();
-                        if (!dir.exists()) dir.mkdirs();
-                        File out = new File(dir, safeName);
-                        try (FileOutputStream fos = new FileOutputStream(out)) {
-                            fos.write(bytes);
-                        }
-                        savedUri = Uri.fromFile(out);
-                    }
-
-                    final Uri viewUri = savedUri;
-                    final String finalName = safeName;
-                    mainHandler.post(() -> {
-                        Toast.makeText(MainActivity.this, "Saved PDF to Downloads: " + finalName, Toast.LENGTH_LONG).show();
-                        if (viewUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cv.put(MediaStore.Downloads.IS_PENDING, 1);
+                        try {
+                            mediaUri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                        } catch (Exception ignored) {}
+                        if (mediaUri == null) {
+                            ContentValues cvRoot = new ContentValues();
+                            cvRoot.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                            cvRoot.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                            cvRoot.put(MediaStore.Downloads.IS_PENDING, 1);
                             try {
-                                Intent viewIntent = new Intent(Intent.ACTION_VIEW);
-                                viewIntent.setDataAndType(viewUri, "application/pdf");
-                                viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NO_HISTORY);
-                                startActivity(Intent.createChooser(viewIntent, "Open Receipt PDF"));
+                                mediaUri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cvRoot);
                             } catch (Exception ignored) {}
                         }
+                        if (mediaUri != null) {
+                            try (OutputStream os = cr.openOutputStream(mediaUri)) {
+                                if (os != null) os.write(bytes);
+                            }
+                            ContentValues doneCv = new ContentValues();
+                            doneCv.put(MediaStore.Downloads.IS_PENDING, 0);
+                            cr.update(mediaUri, doneCv, null, null);
+                        }
+                    } else {
+                        File extDl = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                        if (extDl != null) {
+                            if (!extDl.exists()) extDl.mkdirs();
+                            try (FileOutputStream fos = new FileOutputStream(new File(extDl, safeName))) {
+                                fos.write(bytes);
+                            }
+                        }
+                    }
+
+                    final Uri openUri = mediaUri != null ? mediaUri : providerUri;
+                    final Uri shareUri = providerUri;
+                    final String finalName = safeName;
+                    final String msgText = mediaUri != null
+                        ? "Saved to Downloads/QrPrintDesk/" + finalName
+                        : "Receipt ready: " + finalName;
+
+                    mainHandler.post(() -> {
+                        Toast.makeText(MainActivity.this, msgText, Toast.LENGTH_LONG).show();
+                        if (webView != null) {
+                            String jsSafe = msgText.replace("\\", "\\\\").replace("'", "\\'");
+                            webView.evaluateJavascript(
+                                "window.__onAndroidReceiptResult && window.__onAndroidReceiptResult(true, '" + jsSafe + "');",
+                                null
+                            );
+                        }
+                        try {
+                            Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                            viewIntent.setDataAndType(openUri, "application/pdf");
+                            viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NO_HISTORY);
+                            if (viewIntent.resolveActivity(getPackageManager()) != null) {
+                                startActivity(Intent.createChooser(viewIntent, "Open Receipt PDF"));
+                                return;
+                            }
+                        } catch (Exception ignored) {}
+
+                        // Fallback if no default PDF viewer exists: open Share/Save sheet cleanly
+                        try {
+                            Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                            shareIntent.setType("application/pdf");
+                            shareIntent.putExtra(Intent.EXTRA_STREAM, shareUri);
+                            shareIntent.setClipData(ClipData.newRawUri("Receipt", shareUri));
+                            shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            startActivity(Intent.createChooser(shareIntent, "Save or Share Receipt PDF"));
+                        } catch (Exception ignored) {}
                     });
                 } catch (Exception e) {
-                    mainHandler.post(() ->
-                        Toast.makeText(MainActivity.this, "Receipt download failed: " + e.getMessage(), Toast.LENGTH_SHORT).show()
-                    );
+                    final String errMsg = "Receipt download failed: " + e.getMessage();
+                    mainHandler.post(() -> {
+                        Toast.makeText(MainActivity.this, errMsg, Toast.LENGTH_SHORT).show();
+                        if (webView != null) {
+                            String jsSafe = errMsg.replace("\\", "\\\\").replace("'", "\\'");
+                            webView.evaluateJavascript(
+                                "window.__onAndroidReceiptResult && window.__onAndroidReceiptResult(false, '" + jsSafe + "');",
+                                null
+                            );
+                        }
+                    });
                 }
             });
         }

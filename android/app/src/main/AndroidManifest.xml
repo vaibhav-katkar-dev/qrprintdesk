@@ -69,5 +69,11 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/AppTheme.NoActionBar" />
+
+        <provider
+            android:name=".ReceiptFileProvider"
+            android:authorities="${applicationId}.receiptprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
