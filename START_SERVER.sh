@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# QrPrintDesk VPS quick start/check script (Debian 12).
+# QrPrintDesk VPS ensure-running script (Debian 12).
+# Checks/repairs Node, deps, PM2, .env, port conflicts, PM2 wrapper +
+# systemd resurrect paths, starts the backend, and health-checks it.
 # Run from the repo root:  sudo bash START_SERVER.sh
 set -euo pipefail
 
@@ -13,6 +15,8 @@ SERVICE_USER="${SERVICE_USER:-qrprintdesk}"
 PORT="${PORT:-3000}"
 PM2_HOME_DIR="$APP_DIR/.pm2"
 APP_NAME="shopprint-control-plane"
+PM2_UNIT="/etc/systemd/system/pm2-${SERVICE_USER}.service"
+PM2_WRAPPER="/usr/local/bin/qrprintdesk-pm2"
 
 log()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m[ok]\033[0m %s\n' "$*"; }
@@ -21,25 +25,39 @@ die()  { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ "$APP_DIR" == /root || "$APP_DIR" == /root/* ]] && \
   die "Repo is under /root; the service user cannot access it. Move it to /opt/qrprintdesk and run START_SERVER.sh from there."
+[[ "$PM2_HOME_DIR" == /root || "$PM2_HOME_DIR" == /root/* ]] && \
+  die "PM2_HOME must not be under /root."
 
 [[ -f "$SERVER_DIR/package.json" ]] || die "server/package.json not found. Run server/deploy/debian12/setup-all.sh first."
 id "$SERVICE_USER" >/dev/null 2>&1 || die "Service user '$SERVICE_USER' missing. Run setup-all.sh first."
+SERVICE_GROUP="$(id -gn "$SERVICE_USER")"
+[[ -f "$SERVER_DIR/ecosystem.config.cjs" ]] || die "server/ecosystem.config.cjs missing."
 [[ -f "$SERVER_DIR/.env" ]] || die "$SERVER_DIR/.env missing. Run setup-all.sh first."
 
-# ── Checks ──────────────────────────────────────────────────────────
+# ── Runtime checks ──────────────────────────────────────────────────
 command -v node >/dev/null 2>&1 || die "Node.js not found."
 node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
 [[ "$node_major" -ge 20 ]] || die "Node.js >=20 required (found $(node -v))."
 ok "Node.js $(node -v)"
 
-command -v pm2 >/dev/null 2>&1 || die "PM2 not found. Run setup-all.sh first."
-ok "PM2 $(pm2 -v)"
+if ! command -v pm2 >/dev/null 2>&1; then
+  log "PM2 missing; installing pm2@^5.4.0"
+  npm install -g "pm2@^5.4.0"
+fi
+PM2_BIN="$(command -v pm2)"
+ok "PM2 $($PM2_BIN -v)"
 
 MONGO_URI="$(grep -E '^MONGO_URI=' "$SERVER_DIR/.env" | tail -1 | cut -d= -f2- || true)"
 if [[ -z "$MONGO_URI" || "$MONGO_URI" == mongodb://127.0.0.1* || "$MONGO_URI" == *your* || "$MONGO_URI" == *'<'* ]]; then
   die "MONGO_URI is missing/placeholder in $SERVER_DIR/.env. Set your MongoDB Atlas URI."
 fi
 ok "MONGO_URI configured"
+
+# ── Permissions the service user needs ──────────────────────────────
+install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$PM2_HOME_DIR" "$PM2_HOME_DIR/logs" \
+  "$SERVER_DIR/data" "$SERVER_DIR/data/storage" "$SERVER_DIR/logs"
+chown "$SERVICE_USER:$SERVICE_GROUP" "$SERVER_DIR/.env"
+chmod 600 "$SERVER_DIR/.env"
 
 # ── Deps ────────────────────────────────────────────────────────────
 if [[ ! -f "$SERVER_DIR/node_modules/tsx/dist/cli.mjs" ]]; then
@@ -50,21 +68,65 @@ fi
 ok "Dependencies ready"
 
 pm2_as_service() {
-  runuser -u "$SERVICE_USER" -- env HOME="$APP_DIR" PM2_HOME="$PM2_HOME_DIR" PATH="/usr/local/bin:/usr/bin:/bin" pm2 "$@"
+  runuser -u "$SERVICE_USER" -- env HOME="$APP_DIR" PM2_HOME="$PM2_HOME_DIR" PATH="/usr/local/bin:/usr/bin:/bin" "$PM2_BIN" "$@"
 }
 
-if [[ -f "/etc/systemd/system/pm2-${SERVICE_USER}.service" ]]; then
-  systemctl enable "pm2-${SERVICE_USER}.service" >/dev/null 2>&1 || true
+# ── Repair PM2 wrapper + boot resurrect paths for THIS app dir ──────
+cat > "$PM2_WRAPPER" <<EOF
+#!/usr/bin/env bash
+if [[ \$EUID -eq 0 ]]; then
+  exec runuser -u ${SERVICE_USER} -- env HOME=${APP_DIR} PM2_HOME=${PM2_HOME_DIR} PATH=/usr/local/bin:/usr/bin:/bin ${PM2_BIN} "\$@"
 fi
+exec env HOME=${APP_DIR} PM2_HOME=${PM2_HOME_DIR} PATH=/usr/local/bin:/usr/bin:/bin ${PM2_BIN} "\$@"
+EOF
+chmod 755 "$PM2_WRAPPER"
 
-# ── Start / restart ─────────────────────────────────────────────────
+cat > "$PM2_UNIT" <<EOF
+[Unit]
+Description=PM2 process manager for ${SERVICE_USER}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+User=${SERVICE_USER}
+Group=${SERVICE_GROUP}
+LimitNOFILE=65535
+Environment=HOME=${APP_DIR}
+Environment=PM2_HOME=${PM2_HOME_DIR}
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=${PM2_BIN} resurrect
+ExecReload=${PM2_BIN} reload all
+ExecStop=${PM2_BIN} kill
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable "$PM2_UNIT" >/dev/null 2>&1 || true
+ok "PM2 wrapper + boot unit point to ${APP_DIR}"
+
+# ── Free the app port if a stale app process holds it ───────────────
+port_pids="$(ss -ltnp "sport = :${PORT}" 2>/dev/null | grep -oP 'pid=\K[0-9]+' | sort -u || true)"
+for pid in $port_pids; do
+  cmdline="$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)"
+  if [[ "$cmdline" == *server.ts* || "$cmdline" == *tsx* ]]; then
+    warn "Killing stale app process pid=${pid} on port ${PORT}"
+    kill "$pid" 2>/dev/null || true
+    sleep 1
+  else
+    die "Port ${PORT} is already used by PID ${pid} ($(cat "/proc/${pid}/comm" 2>/dev/null || echo unknown)). Stop it first."
+  fi
+done
+
+# ── Start / restart cleanly ─────────────────────────────────────────
 log "Starting backend"
-if pm2_as_service pm2 describe "$APP_NAME" >/dev/null 2>&1; then
-  pm2_as_service pm2 restart "$APP_NAME"
-else
-  pm2_as_service pm2 start "$SERVER_DIR/ecosystem.config.cjs"
-  pm2_as_service pm2 save
-fi
+pm2_as_service pm2 ping >/dev/null 2>&1 || pm2_as_service pm2 kill >/dev/null 2>&1 || true
+pm2_as_service pm2 delete "$APP_NAME" >/dev/null 2>&1 || true
+pm2_as_service pm2 start "$SERVER_DIR/ecosystem.config.cjs"
+pm2_as_service pm2 save
 
 # ── Health check ────────────────────────────────────────────────────
 log "Waiting for health check"
@@ -81,6 +143,7 @@ if [[ "$healthy" != "1" ]]; then
   warn "Health check failed. Recent PM2 logs:"
   tail -n 80 "$PM2_HOME_DIR/logs/${APP_NAME}-error.log" 2>/dev/null || true
   tail -n 80 "$PM2_HOME_DIR/logs/${APP_NAME}-out.log" 2>/dev/null || true
+  pm2_as_service pm2 status || true
   die "Backend is not healthy on port ${PORT}."
 fi
 
@@ -90,7 +153,7 @@ pm2_as_service pm2 status || true
 cat <<EOF
 
 Done.
-Status  : pm2 status  (or: qrprintdesk-pm2 status)
+Status  : qrprintdesk-pm2 status
 Logs    : qrprintdesk-pm2 logs ${APP_NAME}
 Restart : qrprintdesk-pm2 restart ${APP_NAME}
 URLs    : http://127.0.0.1:${PORT}/health

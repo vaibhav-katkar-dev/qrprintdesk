@@ -92,7 +92,7 @@ cd /opt/qrprintdesk
 sudo bash START_SERVER.sh
 ```
 
-It checks Node/PM2/`.env`/`MONGO_URI`/deps, installs deps if missing, starts or restarts `shopprint-control-plane` under PM2, waits for `/health`, and prints status/URLs.
+It checks Node/PM2/`.env`/`MONGO_URI`/deps, installs PM2 or deps if missing, repairs the PM2 wrapper + boot-resurrect paths for this app dir, frees stale app processes on the port, starts `shopprint-control-plane` under PM2, waits for `/health`, prints status/URLs, and exits non-zero with logs if the backend is not healthy.
 
 ## Alternative: existing clone + systemd
 
