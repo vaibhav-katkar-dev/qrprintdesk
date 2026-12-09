@@ -3,8 +3,7 @@
  * Usage:  npx tsx src/seed.ts
  * This is idempotent: running it twice does NOT duplicate data.
  */
-import dotenv from 'dotenv';
-dotenv.config();
+import './env.js';
 
 import crypto from 'node:crypto';
 import { MongoClient, ObjectId } from 'mongodb';
