@@ -19,6 +19,9 @@ ok()   { printf '\033[1;32m[ok]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[warn]\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
 
+[[ "$APP_DIR" == /root || "$APP_DIR" == /root/* ]] && \
+  die "Repo is under /root; the service user cannot access it. Move it to /opt/qrprintdesk and run START_SERVER.sh from there."
+
 [[ -f "$SERVER_DIR/package.json" ]] || die "server/package.json not found. Run server/deploy/debian12/setup-all.sh first."
 id "$SERVICE_USER" >/dev/null 2>&1 || die "Service user '$SERVICE_USER' missing. Run setup-all.sh first."
 [[ -f "$SERVER_DIR/.env" ]] || die "$SERVER_DIR/.env missing. Run setup-all.sh first."

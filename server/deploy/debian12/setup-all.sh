@@ -21,6 +21,7 @@
 #   PUBLIC_URL=https://your-domain.example.com
 #   DOMAIN=example.com                # shorthand for PUBLIC_URL=https://domain
 #   CONFIGURE_UFW=1                   # also allow SSH + PORT via ufw (careful)
+#   ENV_FILE=/path/to/env             # optional pre-made .env to install (keeps secrets off chat/git)
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/vaibhav-katkar-dev/qrprintdesk.git}"
@@ -34,6 +35,7 @@ STORAGE_MODE="${STORAGE_MODE:-local}"
 PUBLIC_URL="${PUBLIC_URL:-${DOMAIN:+https://$DOMAIN}}"
 MONGO_URI="${MONGO_URI:-}"
 CONFIGURE_UFW="${CONFIGURE_UFW:-0}"
+ENV_FILE_SOURCE="${ENV_FILE:-}"
 PM2_HOME_DIR="$APP_DIR/.pm2"
 
 log()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -47,6 +49,10 @@ die()  { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
   die "This script targets Debian 12 (bookworm). Detected: ${PRETTY_NAME:-unknown}"
 [[ "$(dpkg --print-architecture)" == "amd64" ]] || die "This script targets x86_64/amd64."
 command -v runuser >/dev/null 2>&1 || die "runuser not found (util-linux required)."
+[[ "$APP_DIR" == /root || "$APP_DIR" == /root/* ]] && \
+  die "APP_DIR must not be under /root (service user cannot access it). Use APP_DIR=/opt/qrprintdesk."
+[[ "$PM2_HOME_DIR" == /root || "$PM2_HOME_DIR" == /root/* ]] && \
+  die "PM2_HOME must not be under /root."
 
 # ── 1. Base packages (git, build tools, PM2 prerequisites) ───────────
 log "Installing base packages"
@@ -110,7 +116,11 @@ as_service() {
 
 # ── 7. .env ──────────────────────────────────────────────────────────
 ENV_FILE="$SERVER_DIR/.env"
-if [[ ! -f "$ENV_FILE" ]]; then
+if [[ -n "$ENV_FILE_SOURCE" && "$ENV_FILE_SOURCE" != "$ENV_FILE" ]]; then
+  [[ -f "$ENV_FILE_SOURCE" ]] || die "ENV_FILE '$ENV_FILE_SOURCE' not found."
+  log "Installing env file from $ENV_FILE_SOURCE"
+  install -m 600 -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$ENV_FILE_SOURCE" "$ENV_FILE"
+elif [[ ! -f "$ENV_FILE" ]]; then
   log "Creating $ENV_FILE from .env.example"
   cp "$SERVER_DIR/.env.example" "$ENV_FILE"
 else

@@ -27,6 +27,29 @@ sudo MONGO_URI='mongodb+srv://...' CONFIGURE_UFW=1 PUBLIC_URL=https://print.exam
   bash server/deploy/debian12/setup-all.sh
 ```
 
+## Deliver env safely (recommended)
+
+Do **not** paste secrets in chat or commit them. Two safe options:
+
+1. On the VPS, edit directly (secrets never leave the server):
+   ```bash
+   sudo nano /opt/qrprintdesk/server/.env
+   sudo chown qrprintdesk:qrprintdesk /opt/qrprintdesk/server/.env
+   sudo chmod 600 /opt/qrprintdesk/server/.env
+   ```
+
+2. Prepare a gitignored env file locally (e.g. `server/.env.vps` — `.env*` is ignored), copy it to the VPS, then let `setup-all.sh` install it:
+   ```bash
+   # from your local machine
+   scp server/.env.vps root@YOUR_VPS_IP:/root/.env.qrprintdesk
+
+   # on the VPS
+   sudo ENV_FILE=/root/.env.qrprintdesk \
+        MONGO_URI='mongodb+srv://...' PUBLIC_URL='https://print.example.com' \
+        bash /opt/qrprintdesk/server/deploy/debian12/setup-all.sh
+   ```
+   `setup-all.sh` installs that file as `/opt/qrprintdesk/server/.env` with `0600` and `qrprintdesk` ownership, then applies non-secret defaults on top.
+
 After setup, edit `/opt/qrprintdesk/server/.env` for payment gateway keys, R2 credentials, WhatsApp, Google login, etc., then restart:
 
 ```bash
