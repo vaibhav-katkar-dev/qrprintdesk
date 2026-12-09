@@ -94,6 +94,30 @@ sudo bash START_SERVER.sh
 
 It checks Node/PM2/`.env`/`MONGO_URI`/deps, installs PM2 or deps if missing, repairs the PM2 wrapper + boot-resurrect paths for this app dir, frees stale app processes on the port, starts `shopprint-control-plane` under PM2, waits for `/health`, prints status/URLs, and exits non-zero with logs if the backend is not healthy.
 
+If `server/config/tunnel_token.txt` exists, `START_SERVER.sh` also starts the static Cloudflare Tunnel automatically. For a quick random `trycloudflare.com` URL, run `sudo START_CLOUDFLARE_TUNNEL=1 bash START_SERVER.sh`.
+
+## Cloudflare Tunnel (public HTTPS)
+
+Linux equivalent of the Windows `cloudflared` helpers:
+
+```bash
+# Save a named-tunnel token (from Cloudflare Zero Trust -> Networks -> Tunnels)
+sudo TUNNEL_TOKEN='...' bash server/deploy/debian12/cloudflare-tunnel.sh token
+
+# Install cloudflared and start the tunnel
+sudo bash server/deploy/debian12/cloudflare-tunnel.sh setup
+
+# Quick tunnel with a random trycloudflare.com URL
+sudo bash server/deploy/debian12/cloudflare-tunnel.sh setup   # no token file present
+
+# Status / logs / stop
+sudo bash server/deploy/debian12/cloudflare-tunnel.sh status
+sudo FOLLOW=1 bash server/deploy/debian12/cloudflare-tunnel.sh logs
+sudo bash server/deploy/debian12/cloudflare-tunnel.sh stop
+```
+
+Token file: `/opt/qrprintdesk/server/config/tunnel_token.txt` — gitignored, keep it `0600`. For a stable domain, create a **named tunnel** in Cloudflare Zero Trust and point its public hostname to `http://127.0.0.1:3000`, then set `SERVER_BASE_URL`/`SERVER_URL`/`PUBLIC_URL` to that `https://...` hostname. Quick `trycloudflare.com` URLs are ephemeral and change on restart.
+
 ## Alternative: existing clone + systemd
 
 `setup.sh` is the lighter repo-local installer for an already-cloned checkout. It uses Node.js 22, `npm ci --omit=dev`, seeds the database, and runs the control plane as a systemd service named `qrprintdesk`. It also requires `MONGO_URI` (Atlas).

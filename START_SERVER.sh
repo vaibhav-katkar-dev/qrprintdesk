@@ -162,6 +162,14 @@ if [[ "$healthy" != "1" ]]; then
 fi
 
 ok "Backend healthy on port ${PORT}"
+
+# Optional Cloudflare Tunnel (named token auto-start, or quick with START_CLOUDFLARE_TUNNEL=1)
+CF_TUNNEL_SCRIPT="$SERVER_DIR/deploy/debian12/cloudflare-tunnel.sh"
+if [[ -f "$CF_TUNNEL_SCRIPT" && ( -s "$SERVER_DIR/config/tunnel_token.txt" || "${START_CLOUDFLARE_TUNNEL:-0}" == "1" ) ]]; then
+  log "Starting Cloudflare Tunnel"
+  bash "$CF_TUNNEL_SCRIPT" setup || warn "Cloudflare Tunnel setup failed; backend is still running locally."
+fi
+
 pm2_as_service status || true
 
 cat <<EOF
