@@ -137,10 +137,10 @@ done
 
 # ── Start / restart cleanly ─────────────────────────────────────────
 log "Starting backend"
-pm2_as_service pm2 ping >/dev/null 2>&1 || pm2_as_service pm2 kill >/dev/null 2>&1 || true
-pm2_as_service pm2 delete "$APP_NAME" >/dev/null 2>&1 || true
-pm2_as_service pm2 start "$SERVER_DIR/ecosystem.config.cjs"
-pm2_as_service pm2 save
+pm2_as_service ping >/dev/null 2>&1 || pm2_as_service kill >/dev/null 2>&1 || true
+pm2_as_service delete "$APP_NAME" >/dev/null 2>&1 || true
+pm2_as_service start "$SERVER_DIR/ecosystem.config.cjs"
+pm2_as_service save
 
 # ── Health check ────────────────────────────────────────────────────
 log "Waiting for health check"
@@ -157,12 +157,12 @@ if [[ "$healthy" != "1" ]]; then
   warn "Health check failed. Recent PM2 logs:"
   tail -n 80 "$PM2_HOME_DIR/logs/${APP_NAME}-error.log" 2>/dev/null || true
   tail -n 80 "$PM2_HOME_DIR/logs/${APP_NAME}-out.log" 2>/dev/null || true
-  pm2_as_service pm2 status || true
+  pm2_as_service status || true
   die "Backend is not healthy on port ${PORT}."
 fi
 
 ok "Backend healthy on port ${PORT}"
-pm2_as_service pm2 status || true
+pm2_as_service status || true
 
 cat <<EOF
 
