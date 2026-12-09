@@ -60,6 +60,17 @@ qrprintdesk-pm2 restart shopprint-control-plane
 
 Or re-run the provisioner; it pulls `main`, reinstalls deps, reseeds, and restarts PM2.
 
+## Quick start / restart
+
+From the repo root on the VPS:
+
+```bash
+cd /opt/qrprintdesk
+sudo bash START_SERVER.sh
+```
+
+It checks Node/PM2/`.env`/`MONGO_URI`/deps, installs deps if missing, starts or restarts `shopprint-control-plane` under PM2, waits for `/health`, and prints status/URLs.
+
 ## Alternative: existing clone + systemd
 
 `setup.sh` is the lighter repo-local installer for an already-cloned checkout. It uses Node.js 22, `npm ci --omit=dev`, seeds the database, and runs the control plane as a systemd service named `qrprintdesk`. It also requires `MONGO_URI` (Atlas).
