@@ -168,10 +168,16 @@ upsert_env PAYU_ENV "${PAYU_ENV:-TEST}"
 upsert_env WHATSAPP_ENABLED "${WHATSAPP_ENABLED:-false}"
 upsert_env DEFAULT_RETENTION_HOURS "24"
 upsert_env COMPLETED_RETENTION_HOURS "4"
-upsert_env SERVER_BASE_URL "${PUBLIC_URL:-http://127.0.0.1:${PORT}}"
-upsert_env SERVER_URL "${PUBLIC_URL:-http://127.0.0.1:${PORT}}"
-if [[ -z "$PUBLIC_URL" ]]; then
-  warn "PUBLIC_URL/DOMAIN not set; SERVER_BASE_URL defaults to http://127.0.0.1:${PORT}. Update it for public traffic."
+if [[ -n "$PUBLIC_URL" ]]; then
+  upsert_env SERVER_BASE_URL "$PUBLIC_URL"
+  upsert_env SERVER_URL "$PUBLIC_URL"
+else
+  existing_base="$(grep -E '^SERVER_BASE_URL=' "$ENV_FILE" | tail -1 | cut -d= -f2- || true)"
+  if [[ -z "$existing_base" || "$existing_base" == *your* || "$existing_base" == *'<'* ]]; then
+    upsert_env SERVER_BASE_URL "http://127.0.0.1:${PORT}"
+    upsert_env SERVER_URL "http://127.0.0.1:${PORT}"
+    warn "PUBLIC_URL/DOMAIN not set and no SERVER_BASE_URL in .env; defaulting to http://127.0.0.1:${PORT}."
+  fi
 fi
 ensure_secret LOCAL_STORAGE_SECRET
 ensure_secret ADMIN_SECRET_KEY
