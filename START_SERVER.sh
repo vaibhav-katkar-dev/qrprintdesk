@@ -36,15 +36,29 @@ SERVICE_GROUP="$(id -gn "$SERVICE_USER")"
 
 # ── Runtime checks ──────────────────────────────────────────────────
 command -v node >/dev/null 2>&1 || die "Node.js not found."
+NODE_BIN="$(command -v node)"
 node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
 [[ "$node_major" -ge 20 ]] || die "Node.js >=20 required (found $(node -v))."
-ok "Node.js $(node -v)"
+SVC_PATH="/usr/local/bin:/usr/bin:/bin"
+SVC_NODE="$(runuser -u "$SERVICE_USER" -- env PATH="$SVC_PATH" bash -c 'command -v node' 2>/dev/null || true)"
+[[ -n "$SVC_NODE" ]] || die "Node.js is not available to user '$SERVICE_USER' (likely installed under /root or nvm). Install Node.js system-wide via NodeSource, then re-run setup-all.sh."
+ok "Node.js $(node -v) (service user: $SVC_NODE)"
 
 if ! command -v pm2 >/dev/null 2>&1; then
   log "PM2 missing; installing pm2@^5.4.0"
   npm install -g "pm2@^5.4.0"
 fi
 PM2_BIN="$(command -v pm2)"
+if [[ "$PM2_BIN" == /root/* ]] || ! runuser -u "$SERVICE_USER" -- env PATH="$SVC_PATH" "$PM2_BIN" -v >/dev/null 2>&1; then
+  for candidate in /usr/bin/pm2 /usr/local/bin/pm2; do
+    if [[ -x "$candidate" ]] && runuser -u "$SERVICE_USER" -- env PATH="$SVC_PATH" "$candidate" -v >/dev/null 2>&1; then
+      PM2_BIN="$candidate"
+      break
+    fi
+  done
+fi
+runuser -u "$SERVICE_USER" -- env PATH="$SVC_PATH" "$PM2_BIN" -v >/dev/null 2>&1 || \
+  die "PM2 is not runnable by '$SERVICE_USER' (likely installed under /root). Install system-wide after NodeSource Node: sudo npm install -g pm2@^5.4.0"
 ok "PM2 $($PM2_BIN -v)"
 
 MONGO_URI="$(grep -E '^MONGO_URI=' "$SERVER_DIR/.env" | tail -1 | cut -d= -f2- || true)"
@@ -68,7 +82,7 @@ fi
 ok "Dependencies ready"
 
 pm2_as_service() {
-  runuser -u "$SERVICE_USER" -- env HOME="$APP_DIR" PM2_HOME="$PM2_HOME_DIR" PATH="/usr/local/bin:/usr/bin:/bin" "$PM2_BIN" "$@"
+  runuser -u "$SERVICE_USER" -- env HOME="$APP_DIR" PM2_HOME="$PM2_HOME_DIR" PATH="$SVC_PATH" "$PM2_BIN" "$@"
 }
 
 # ── Repair PM2 wrapper + boot resurrect paths for THIS app dir ──────
