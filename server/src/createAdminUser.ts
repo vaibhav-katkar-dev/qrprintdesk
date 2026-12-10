@@ -31,7 +31,7 @@ async function main() {
   const db = client.db(DB_NAME);
   const now = new Date();
 
-  const result = await db.collection('admin_users').findOneAndUpdate(
+  const result = await db.collection('admin').findOneAndUpdate(
     { email },
     {
       $set: {
@@ -49,7 +49,7 @@ async function main() {
     { upsert: true, returnDocument: 'after' }
   );
 
-  await db.collection('admin_users').createIndex({ email: 1 }, { unique: true });
+  await db.collection('admin').createIndex({ email: 1 }, { unique: true });
   await db.collection('admin_sessions').createIndex({ tokenHash: 1 }, { unique: true });
   await db.collection('admin_sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 

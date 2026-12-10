@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>QrPrintDesk Secured Admin  Easy Split &amp; Operations Control</title>
   <style>
@@ -447,6 +448,17 @@
         <label class="form-label">Password</label>
         <input type="password" id="adminLoginPassword" class="form-input" placeholder="••••••••" autocomplete="current-password">
       </div>
+      <div style="display:flex;align-items:center;gap:10px;margin:14px 0;">
+        <div style="flex:1;height:1px;background:var(--border);"></div><span style="font-size:11px;color:var(--muted);">or</span><div style="flex:1;height:1px;background:var(--border);"></div>
+      </div>
+      <div class="google-btn-wrap" style="display:flex;justify-content:center;margin-bottom:8px;">
+        <div id="g_id_onload"
+             data-client_id="714956155530-6v0n8vd8be44qooqkck7cgjjkrorg54r.apps.googleusercontent.com"
+             data-callback="handleAdminGoogleCredential"
+             data-auto_prompt="false">
+        </div>
+        <div class="g_id_signin" data-type="standard" data-shape="rectangular" data-theme="outline" data-text="signin_with" data-size="large" data-logo_alignment="left" data-width="320"></div>
+      </div>
       <div id="adminLoginError" style="display:none;margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);color:#fca5a5;font-size:12.5px;font-weight:600;"></div>
       <div class="modal-actions" style="justify-content:space-between;">
         <span style="font-size:11.5px;color:var(--muted);">Access requires a DB admin user.</span>
@@ -519,14 +531,36 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.token) throw new Error(data.error || 'Login failed');
-        adminToken = data.token;
-        localStorage.setItem('qrprintdesk_admin_token', adminToken);
-        localStorage.removeItem('qrprintdesk_admin_key');
-        setAdminSession(data.admin || {});
-        hideLogin();
-        loadAll();
+        applyAdminLogin(data);
       } catch (err) {
         if (errEl) { errEl.textContent = err.message || 'Login failed'; errEl.style.display = 'block'; }
+      }
+    }
+
+    function applyAdminLogin(data) {
+      adminToken = data.token;
+      localStorage.setItem('qrprintdesk_admin_token', adminToken);
+      localStorage.removeItem('qrprintdesk_admin_key');
+      setAdminSession(data.admin || {});
+      hideLogin();
+      loadAll();
+    }
+
+    async function handleAdminGoogleCredential(response) {
+      const errEl = document.getElementById('adminLoginError');
+      if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+      if (!response || !response.credential) return;
+      try {
+        const res = await _nativeFetch('/api/admin/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential: response.credential })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.token) throw new Error(data.error || 'Google login failed');
+        applyAdminLogin(data);
+      } catch (err) {
+        if (errEl) { errEl.textContent = err.message || 'Google login failed'; errEl.style.display = 'block'; }
       }
     }
 

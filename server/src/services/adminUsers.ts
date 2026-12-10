@@ -43,7 +43,24 @@ export function verifyAdminPassword(password: string, storedHash: string): boole
 export async function findActiveAdminUser(db: Db, email: string): Promise<AdminUserDocument | null> {
   const normalized = normalizeAdminEmail(email);
   if (!normalized) return null;
-  const user = await db.collection<AdminUserDocument>('admin_users').findOne({ email: normalized });
+  const user = await db.collection<AdminUserDocument>('admin').findOne({ email: normalized });
   if (!user || user.isActive === false || !isAllowedAdminRole(user.role)) return null;
   return user;
+}
+
+export async function findActiveAdminByGoogle(db: Db, email: string, googleId?: string): Promise<AdminUserDocument | null> {
+  const normalized = normalizeAdminEmail(email);
+  if (!normalized) return null;
+  const user = await db.collection<AdminUserDocument>('admin').findOne({
+    $or: [{ email: normalized }, ...(googleId ? [{ googleId }] : [])]
+  });
+  if (!user || user.isActive === false || !isAllowedAdminRole(user.role)) return null;
+  return user;
+}
+
+export async function markAdminGoogleLogin(db: Db, adminUser: AdminUserDocument, googleId: string, avatarUrl?: string): Promise<void> {
+  const $set: Record<string, unknown> = { lastLoginAt: new Date(), updatedAt: new Date() };
+  if (googleId) $set.googleId = googleId;
+  if (avatarUrl) $set.avatarUrl = avatarUrl;
+  await db.collection('admin').updateOne({ _id: adminUser._id }, { $set });
 }

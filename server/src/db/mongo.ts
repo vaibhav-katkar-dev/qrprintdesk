@@ -46,8 +46,8 @@ export async function ensureIndexes(db: Db): Promise<void> {
   await db.collection('settlements').createIndex({ vendorId: 1, createdAt: -1 });
 
   // 10. Admin users & sessions
-  await db.collection('admin_users').createIndex({ email: 1 }, { unique: true });
-  await db.collection('admin_users').createIndex({ role: 1, isActive: 1 });
+  await db.collection('admin').createIndex({ email: 1 }, { unique: true });
+  await db.collection('admin').createIndex({ role: 1, isActive: 1 });
   await db.collection('admin_sessions').createIndex({ tokenHash: 1 }, { unique: true });
   await db.collection('admin_sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 

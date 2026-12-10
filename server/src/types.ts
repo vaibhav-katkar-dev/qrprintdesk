@@ -354,6 +354,9 @@ export interface AdminUserDocument {
   email: string;
   passwordHash: string;
   role: 'SUPER_ADMIN' | 'FINANCE_ADMIN' | 'ADMIN';
+  googleId?: string;
+  avatarUrl?: string;
+  lastLoginAt?: Date;
   token?: string;
   isActive: boolean;
   createdAt: Date;

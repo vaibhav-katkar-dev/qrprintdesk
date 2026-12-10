@@ -10,9 +10,10 @@ import {
   enableEasySplitSandboxSimulation,
   fetchOrderSettlements
 } from '../services/cashfree.js';
-import { JobDocument, ShopDocument, OrderDocument, SettlementDocument, LedgerDocument, BillingCyclePolicy, PlanPricingConfig } from '../types.js';
+import { JobDocument, ShopDocument, OrderDocument, SettlementDocument, LedgerDocument, BillingCyclePolicy, PlanPricingConfig, AdminUserDocument } from '../types.js';
 import { getPlatformSubscriptionConfig, getShopSubscription, grantShopSubscription, VENDOR_PLANS } from '../services/subscription.js';
-import { findActiveAdminUser, isAllowedAdminRole, normalizeAdminEmail, verifyAdminPassword } from '../services/adminUsers.js';
+import { findActiveAdminUser, findActiveAdminByGoogle, markAdminGoogleLogin, normalizeAdminEmail, verifyAdminPassword } from '../services/adminUsers.js';
+import { verifyGoogleIdToken } from '../services/googleAuth.js';
 
 export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts) => {
   const db = opts.db;
@@ -29,11 +30,35 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
     return Boolean(adminUser);
   };
 
+  const createAdminSession = async (adminUser: AdminUserDocument) => {
+    const token = `admin_token_${crypto.randomBytes(24).toString('hex')}`;
+    const now = new Date();
+    await db.collection('admin_sessions').deleteMany({ expiresAt: { $lt: now } });
+    await db.collection('admin_sessions').insertOne({
+      tokenHash: hashAdminToken(token),
+      email: adminUser.email,
+      username: (adminUser.username || adminUser.email).slice(0, 80),
+      role: String(adminUser.role || 'ADMIN').toUpperCase(),
+      adminUserId: adminUser._id,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + ADMIN_SESSION_TTL_MS)
+    });
+    return {
+      token,
+      admin: {
+        email: adminUser.email,
+        username: adminUser.username || adminUser.email,
+        role: String(adminUser.role || 'ADMIN').toUpperCase(),
+        loginTime: now.toISOString()
+      }
+    };
+  };
+
   // Security Guard: Check Admin Authorization for protected admin endpoints
   fastify.addHook('preHandler', async (request, reply) => {
     const url = request.url;
     // Allow login endpoint and public static check
-    if (url.startsWith('/api/admin/auth/login')) {
+    if (url.startsWith('/api/admin/auth/login') || url.startsWith('/api/admin/auth/google')) {
       return;
     }
 
@@ -47,7 +72,7 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
     }
   });
 
-  // Admin Auth Login (DB admin_users only — no shared secret bypass)
+  // Admin Auth Login (Mongo "admin" collection — email/password or Google)
   fastify.post<{
     Body: { email?: string; password?: string; username?: string };
   }>('/admin/auth/login', async (request, reply) => {
@@ -63,28 +88,35 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
       return reply.code(401).send({ error: 'Invalid admin credentials' });
     }
 
-    const token = `admin_token_${crypto.randomBytes(24).toString('hex')}`;
-    const now = new Date();
-    await db.collection('admin_sessions').deleteMany({ expiresAt: { $lt: now } });
-    await db.collection('admin_sessions').insertOne({
-      tokenHash: hashAdminToken(token),
-      email: adminUser.email,
-      username: (adminUser.username || adminUser.email).slice(0, 80),
-      role: String(adminUser.role || 'ADMIN').toUpperCase(),
-      adminUserId: adminUser._id,
-      createdAt: now,
-      expiresAt: new Date(now.getTime() + ADMIN_SESSION_TTL_MS)
-    });
+    const session = await createAdminSession(adminUser);
+    return reply.send({ success: true, token: session.token, admin: session.admin });
+  });
 
+  // Admin Google Login — allowed only when the Google email/googleId exists in "admin" collection
+  fastify.post<{
+    Body: { credential?: string; idToken?: string };
+  }>('/admin/auth/google', async (request, reply) => {
+    const rawToken = request.body?.credential || request.body?.idToken || '';
+    if (!rawToken) {
+      return reply.code(400).send({ error: 'Missing Google credential' });
+    }
+
+    const verify = await verifyGoogleIdToken(rawToken);
+    if (!verify.success || !verify.user) {
+      return reply.code(401).send({ error: verify.error || 'Invalid Google credential' });
+    }
+
+    const adminUser = await findActiveAdminByGoogle(db, verify.user.email, verify.user.googleId);
+    if (!adminUser) {
+      return reply.code(403).send({ error: 'This Google account is not an admin' });
+    }
+
+    await markAdminGoogleLogin(db, adminUser, verify.user.googleId, verify.user.picture);
+    const session = await createAdminSession(adminUser);
     return reply.send({
       success: true,
-      token,
-      admin: {
-        email: adminUser.email,
-        username: adminUser.username || adminUser.email,
-        role: String(adminUser.role || 'ADMIN').toUpperCase(),
-        loginTime: now.toISOString()
-      }
+      token: session.token,
+      admin: { ...session.admin, avatarUrl: verify.user.picture }
     });
   });
 
