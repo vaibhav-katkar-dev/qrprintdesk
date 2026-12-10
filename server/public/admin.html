@@ -78,6 +78,26 @@
     .form-input:focus { border-color: var(--primary); }
     .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 
+    .vendor-search { max-width: 300px; }
+    .modal.detail-modal { max-width: 1060px; max-height: 92vh; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .vd-header { padding: 18px 22px 12px; border-bottom: 1px solid var(--border); }
+    .vd-tabs { display: flex; gap: 6px; padding: 10px 18px 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
+    .vd-tab { padding: 8px 12px; border-radius: 8px 8px 0 0; font-size: 12.5px; font-weight: 700; color: var(--muted); cursor: pointer; border: 1px solid transparent; border-bottom: none; white-space: nowrap; user-select: none; }
+    .vd-tab:hover { color: #e2e8f0; }
+    .vd-tab.active { color: #fff; background: rgba(59,130,246,0.14); border-color: var(--border); }
+    .vd-body { padding: 18px 22px; overflow-y: auto; flex: 1; }
+    .vd-section { display: none; }
+    .vd-section.active { display: block; }
+    .kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kv { background: rgba(0,0,0,0.25); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    .kv .k { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; font-weight: 700; }
+    .kv .v { font-size: 15px; font-weight: 800; color: #fff; margin-top: 4px; word-break: break-word; }
+    .mini-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .mini-table th, .mini-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    .mini-table th { color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; }
+    .mini-table tr:last-child td { border-bottom: none; }
+    .vd-subtitle { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+
     .tab-content { display: none; }
     .tab-content.active { display: block; }
   </style>
@@ -133,6 +153,29 @@
           </div>
         </div>
 
+        <div class="metric-grid" style="margin-top:18px;">
+          <div class="card">
+            <div class="card-label">Plan Purchases</div>
+            <div class="card-val" id="metricPlanPurchases" style="color:#a78bfa;">0</div>
+            <div class="card-sub" id="metricPlanPurchasesSub">0 paid · 0 admin grants</div>
+          </div>
+          <div class="card">
+            <div class="card-label">Plan Revenue</div>
+            <div class="card-val" id="metricPlanRevenue" style="color:#34d399;">0.00</div>
+            <div class="card-sub" id="metricPlanRevenueSub">Paid subscription sales</div>
+          </div>
+          <div class="card">
+            <div class="card-label">Active Paid Subs</div>
+            <div class="card-val" id="metricPaidSubscribers">0</div>
+            <div class="card-sub" id="metricSuspendedSubs">0 suspended</div>
+          </div>
+          <div class="card">
+            <div class="card-label">Pending Checkouts</div>
+            <div class="card-val" id="metricPendingCheckouts" style="color:#fbbf24;">0</div>
+            <div class="card-sub" id="metricCompletedCheckouts">0 completed</div>
+          </div>
+        </div>
+
         <div class="table-container">
           <div class="table-header">
             <div class="table-title">Recent Easy Split Settlements</div>
@@ -151,6 +194,28 @@
             </thead>
             <tbody id="overviewSettlementsBody">
               <tr><td colspan="6" style="text-align: center; color: var(--muted);">Loading settlements...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-container">
+          <div class="table-header">
+            <div class="table-title">Recent Vendor Plan Purchases</div>
+            <button onclick="loadMetrics()" class="btn btn-secondary">Refresh</button>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Vendor</th>
+                <th>Plan</th>
+                <th>Cycle</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody id="overviewPlanPurchasesBody">
+              <tr><td colspan="6" style="text-align: center; color: var(--muted);">Loading purchases...</td></tr>
             </tbody>
           </table>
         </div>
@@ -194,9 +259,12 @@
       <!-- Vendors Tab -->
       <div id="tab-vendors" class="tab-content">
         <div class="table-container">
-          <div class="table-header">
+          <div class="table-header" style="gap:12px;flex-wrap:wrap;">
             <div class="table-title">Vendors, Subscription Quotas &amp; Status</div>
-            <button onclick="loadVendors()" class="btn btn-secondary">Refresh</button>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <input id="vendorSearch" class="form-input vendor-search" placeholder="Search name, slug, email, plan..." oninput="filterVendors()">
+              <button onclick="loadVendors()" class="btn btn-secondary">Refresh</button>
+            </div>
           </div>
           <table>
             <thead>
@@ -205,6 +273,7 @@
                 <th>Slug</th>
                 <th>Plan &amp; Cycle</th>
                 <th>Monthly Orders</th>
+                <th>Billing / Purchases</th>
                 <th>Access</th>
                 <th>Easy Split Status</th>
                 <th>Bank / UPI</th>
@@ -212,7 +281,7 @@
               </tr>
             </thead>
             <tbody id="vendorsTableBody">
-              <tr><td colspan="8" style="text-align: center; color: var(--muted);">Loading vendors...</td></tr>
+              <tr><td colspan="9" style="text-align: center; color: var(--muted);">Loading vendors...</td></tr>
             </tbody>
           </table>
         </div>
@@ -400,6 +469,40 @@
         <button onclick="closeSubscriberModal()" class="btn btn-secondary">Close</button>
         <button onclick="grantSubscriberPlan()" class="btn btn-secondary">Grant Plan</button>
         <button onclick="saveSubscriber()" class="btn btn-primary">Save Subscriber</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vendor Detail Modal -->
+  <div id="vendorDetailModal" class="modal-backdrop">
+    <div class="modal detail-modal">
+      <div class="vd-header">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+          <div>
+            <div class="modal-title" id="vdTitle" style="margin-bottom:4px;">Vendor Details</div>
+            <div class="vd-subtitle" id="vdSubtitle"></div>
+          </div>
+          <button onclick="closeVendorDetail()" class="btn btn-secondary">Close</button>
+        </div>
+      </div>
+      <div class="vd-tabs">
+        <div class="vd-tab active" data-vdtab="overview" onclick="switchVendorTab('overview')">Overview</div>
+        <div class="vd-tab" data-vdtab="subscription" onclick="switchVendorTab('subscription')">Subscription &amp; Billing</div>
+        <div class="vd-tab" data-vdtab="orders" onclick="switchVendorTab('orders')">Orders</div>
+        <div class="vd-tab" data-vdtab="payments" onclick="switchVendorTab('payments')">Plan Purchases</div>
+        <div class="vd-tab" data-vdtab="settlements" onclick="switchVendorTab('settlements')">Settlements</div>
+        <div class="vd-tab" data-vdtab="analytics" onclick="switchVendorTab('analytics')">Analytics</div>
+      </div>
+      <div class="vd-body">
+        <div id="vdLoading" style="padding:30px;text-align:center;color:var(--muted);">Loading vendor details...</div>
+        <div id="vdContent" style="display:none;">
+          <div class="vd-section active" id="vdSec-overview"></div>
+          <div class="vd-section" id="vdSec-subscription"></div>
+          <div class="vd-section" id="vdSec-orders"></div>
+          <div class="vd-section" id="vdSec-payments"></div>
+          <div class="vd-section" id="vdSec-settlements"></div>
+          <div class="vd-section" id="vdSec-analytics"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -781,14 +884,27 @@
         const res = await fetch('/api/admin/metrics', { headers: getHeaders() });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
-        const m = data.metrics;
-        document.getElementById('metricGross').textContent = '' + m.grossRevenueRupees;
-        document.getElementById('metricPlatform').textContent = '' + m.platformCommissionRupees;
-        document.getElementById('metricVendor').textContent = '' + m.vendorPayoutsRupees;
-        document.getElementById('metricVendors').textContent = m.activeShops + ' / ' + m.totalShops;
-        document.getElementById('metricSettlementsCount').textContent = m.settlementsLogged + ' settlements logged';
+        const m = data.metrics || {};
+        const sa = data.subscriptionAnalytics || {};
+        const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+
+        setText('metricGross', m.grossRevenueRupees ?? '0.00');
+        setText('metricPlatform', m.platformCommissionRupees ?? '0.00');
+        setText('metricVendor', m.vendorPayoutsRupees ?? '0.00');
+        setText('metricVendors', `${m.activeShops ?? 0} / ${m.totalShops ?? 0}`);
+        setText('metricSettlementsCount', `${m.settlementsLogged ?? 0} settlements logged`);
+
+        setText('metricPlanPurchases', sa.totalPlanPurchases ?? 0);
+        setText('metricPlanPurchasesSub', `${sa.planPurchaseStats ? Object.values(sa.planPurchaseStats).reduce((s, p) => s + (p.paidPurchases || 0), 0) : 0} paid · ${sa.planPurchaseStats ? Object.values(sa.planPurchaseStats).reduce((s, p) => s + (p.adminGrants || 0), 0) : 0} admin grants`);
+        setText('metricPlanRevenue', Number(sa.paidRevenueRupees || 0).toFixed(2));
+        setText('metricPlanRevenueSub', `Admin granted ₹${Number(sa.adminGrantedRupees || 0).toFixed(2)}`);
+        setText('metricPaidSubscribers', sa.activePaidSubscribers ?? 0);
+        setText('metricSuspendedSubs', `${sa.suspendedSubscribers ?? 0} suspended`);
+        setText('metricPendingCheckouts', sa.pendingCheckouts ?? 0);
+        setText('metricCompletedCheckouts', `${sa.completedCheckouts ?? 0} completed`);
 
         renderSettlementRows(data.recentSettlements, 'overviewSettlementsBody');
+        renderPlanPurchaseRows(sa.recentPurchases, 'overviewPlanPurchasesBody');
       } catch (err) {
         console.error(err);
       }
@@ -798,54 +914,76 @@
       try {
         const res = await fetch('/api/admin/vendors', { headers: getHeaders() });
         const data = await res.json();
-        const tbody = document.getElementById('vendorsTableBody');
-        tbody.innerHTML = '';
         window.adminVendors = data.vendors || [];
-
-        if (!data.vendors || data.vendors.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">No vendors found.</td></tr>';
-          return;
-        }
-
-        data.vendors.forEach(v => {
-          const es = v.easySplit || {};
-          const sub = v.subscription || {};
-          const status = es.status || 'NOT_REGISTERED';
-          const badgeClass = status === 'ACTIVE' ? 'badge-active' : (status === 'PENDING' ? 'badge-pending' : 'badge-notreg');
-          const bank = es.bankDetails ? `${es.bankDetails.accountNumber} (${es.bankDetails.ifsc})` : (es.bankDetails?.upiId || 'Not Set');
-          const limitLabel = sub.monthlyOrderLimit >= 999999 ? 'Unlimited' : (sub.monthlyOrderLimit || 100);
-
-          const expLabel = sub.expiryDate ? new Date(sub.expiryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
-          const customPriceBadge = (v.billingOverrides && v.billingOverrides.plans && Object.keys(v.billingOverrides.plans).length > 0)
-            ? ' <span class="badge badge-pending" title="Custom per-shop pricing">Custom Price</span>'
-            : '';
-          const accessBadge = v.accessSuspended
-            ? '<span class="badge badge-notreg">SUSPENDED</span>'
-            : '<span class="badge badge-active">ACTIVE</span>';
-          const limitCell = `<strong>${sub.ordersThisMonth ?? 0}</strong> / ${limitLabel}${sub.monthlyOrderLimitOverride ? ' <span style="font-size:10px;color:#fbbf24;">custom</span>' : ''}`;
-          const safeName = String(v.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-          const actionHtml = `
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <button onclick="openSubscriberModal('${v.shopId}')" class="btn btn-secondary" style="padding:4px 8px;font-size:11px;">Manage</button>
-              ${status !== 'ACTIVE' ? `<button onclick="openRegisterModal('${v.shopId}', '${safeName}')" class="btn btn-primary" style="padding: 4px 8px; font-size: 11px;">Easy Split</button>` : `<span style="color: #34d399; font-weight: 600;">Active</span>`}
-            </div>`;
-
-          const tr = document.createElement('tr');
-          tr.innerHTML = `
-            <td><strong>${v.name}</strong><div style="font-size:11px;color:var(--muted);">${v.ownerEmail || ''}</div></td>
-            <td><code>${v.slug}</code></td>
-            <td><span class="badge badge-active">${sub.plan || 'FREE'}</span> <span style="font-size:11px;color:var(--muted);text-transform:capitalize;">(${sub.billingCycle || 'monthly'})</span><div style="font-size:11px;color:var(--muted);">${sub.status || 'TRIAL'} · exp ${expLabel}</div>${customPriceBadge}</td>
-            <td>${limitCell}</td>
-            <td>${accessBadge}</td>
-            <td><span class="badge ${badgeClass}">${status}</span></td>
-            <td>${bank}</td>
-            <td>${actionHtml}</td>
-          `;
-          tbody.appendChild(tr);
-        });
+        renderVendors(window.adminVendors);
       } catch (err) {
         console.error(err);
       }
+    }
+
+    function filterVendors() {
+      const q = (document.getElementById('vendorSearch')?.value || '').toLowerCase().trim();
+      const list = (window.adminVendors || []).filter((v) => {
+        if (!q) return true;
+        const sub = v.subscription || {};
+        const hay = [v.name, v.slug, v.ownerEmail, sub.plan, sub.status, v.easySplit?.status].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+      renderVendors(list);
+    }
+
+    function renderVendors(list) {
+      const tbody = document.getElementById('vendorsTableBody');
+      tbody.innerHTML = '';
+      if (!list || list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color: var(--muted);">No vendors found.</td></tr>';
+        return;
+      }
+
+      list.forEach(v => {
+        const es = v.easySplit || {};
+        const sub = v.subscription || {};
+        const b = v.billingStats || {};
+        const status = es.status || 'NOT_REGISTERED';
+        const badgeClass = status === 'ACTIVE' ? 'badge-active' : (status === 'PENDING' ? 'badge-pending' : 'badge-notreg');
+        const bank = es.bankDetails ? `${es.bankDetails.accountNumber} (${es.bankDetails.ifsc})` : (es.bankDetails?.upiId || 'Not Set');
+        const limitLabel = sub.monthlyOrderLimit >= 999999 ? 'Unlimited' : (sub.monthlyOrderLimit || 100);
+
+        const expLabel = sub.expiryDate ? new Date(sub.expiryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const customPriceBadge = (v.billingOverrides && v.billingOverrides.plans && Object.keys(v.billingOverrides.plans).length > 0)
+          ? ' <span class="badge badge-pending" title="Custom per-shop pricing">Custom Price</span>'
+          : '';
+        const accessBadge = v.accessSuspended
+          ? '<span class="badge badge-notreg">SUSPENDED</span>'
+          : '<span class="badge badge-active">ACTIVE</span>';
+        const limitCell = `<strong>${sub.ordersThisMonth ?? 0}</strong> / ${limitLabel}${sub.monthlyOrderLimitOverride ? ' <span style="font-size:10px;color:#fbbf24;">custom</span>' : ''}`;
+        const lastPurchase = b.lastPurchaseAt ? new Date(b.lastPurchaseAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+        const billingCell = `
+          <div><strong>₹${Number(b.totalBilledRupees || 0).toFixed(0)}</strong> billed</div>
+          <div style="font-size:11px;color:var(--muted);">${b.purchaseCount || 0} purchases · ${b.paidPurchaseCount || 0} paid · ${b.adminGrantCount || 0} grants</div>
+          <div style="font-size:11px;color:var(--muted);">last ${lastPurchase}</div>`;
+        const safeName = String(v.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const actionHtml = `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button onclick="openVendorDetail('${v.shopId}')" class="btn btn-primary" style="padding:4px 8px;font-size:11px;">View</button>
+            <button onclick="openSubscriberModal('${v.shopId}')" class="btn btn-secondary" style="padding:4px 8px;font-size:11px;">Manage</button>
+            ${status !== 'ACTIVE' ? `<button onclick="openRegisterModal('${v.shopId}', '${safeName}')" class="btn btn-primary" style="padding: 4px 8px; font-size: 11px;">Easy Split</button>` : `<span style="color: #34d399; font-weight: 600;">Active</span>`}
+          </div>`;
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${escHtml(v.name)}</strong><div style="font-size:11px;color:var(--muted);">${escHtml(v.ownerEmail || '')}</div></td>
+          <td><code>${escHtml(v.slug)}</code></td>
+          <td><span class="badge badge-active">${escHtml(sub.plan || 'FREE')}</span> <span style="font-size:11px;color:var(--muted);text-transform:capitalize;">(${escHtml(sub.billingCycle || 'monthly')})</span><div style="font-size:11px;color:var(--muted);">${escHtml(sub.status || 'TRIAL')} · exp ${expLabel}</div>${customPriceBadge}</td>
+          <td>${limitCell}</td>
+          <td>${billingCell}</td>
+          <td>${accessBadge}</td>
+          <td><span class="badge ${badgeClass}">${escHtml(status)}</span></td>
+          <td>${escHtml(bank)}</td>
+          <td>${actionHtml}</td>
+        `;
+        tbody.appendChild(tr);
+      });
     }
 
     async function loadPayments() {
@@ -914,6 +1052,31 @@
           <td style="color: #34d399; font-weight: 700;">${Number(s.amountRupees || 0).toFixed(2)}</td>
           <td><span class="badge ${badgeClass}">${s.status}</span></td>
           <td>${new Date(s.createdAt).toLocaleString()}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderPlanPurchaseRows(list, elementId) {
+      const tbody = document.getElementById(elementId);
+      if (!tbody) return;
+      tbody.innerHTML = '';
+
+      if (!list || list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--muted);">No plan purchases yet.</td></tr>';
+        return;
+      }
+
+      list.forEach(p => {
+        const tr = document.createElement('tr');
+        const badgeClass = p.status === 'PAID' ? 'badge-active' : (p.status === 'ADMIN' ? 'badge-pending' : 'badge-notreg');
+        tr.innerHTML = `
+          <td><strong>${escHtml(p.shopName || p.shopSlug || p.shopId)}</strong><div style="font-size:11px;color:var(--muted);">${escHtml(p.shopSlug || '')}</div></td>
+          <td><span class="badge badge-active">${escHtml(p.plan || '-')}</span> <span style="font-size:11px;color:var(--muted);">${escHtml(p.planName || '')}</span></td>
+          <td style="text-transform:capitalize;">${escHtml(p.billingCycle || 'monthly')}</td>
+          <td style="font-weight:700;color:#34d399;">₹${Number(p.amountRupees || 0).toFixed(2)}</td>
+          <td><span class="badge ${badgeClass}">${escHtml(p.status || '-')}</span></td>
+          <td>${p.date ? new Date(p.date).toLocaleString('en-IN') : '-'}</td>
         `;
         tbody.appendChild(tr);
       });
@@ -1006,6 +1169,10 @@
       }
     }
 
+    function escHtml(v) {
+      return String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
     function fmtAdminDate(v) {
       if (!v) return '-';
       const d = new Date(v);
@@ -1039,6 +1206,267 @@
           <input type="number" min="1" max="90" id="sub_${p}_d" class="form-input" placeholder="e.g. 20">
         </div>
       `).join('');
+    }
+
+    function vdMoney(n) { return '₹' + Number(n || 0).toFixed(2); }
+    function vdDate(v) {
+      if (!v) return '-';
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString('en-IN');
+    }
+    function vdDay(v) {
+      if (!v) return '-';
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? '-' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+    function vdBadge(text, cls) { return `<span class="badge ${cls || 'badge-pending'}">${escHtml(text)}</span>`; }
+    function vdKv(items) {
+      return `<div class="kv-grid">${items.map(([k, v]) => `<div class="kv"><div class="k">${escHtml(k)}</div><div class="v">${v}</div></div>`).join('')}</div>`;
+    }
+    function vdTable(headers, rows) {
+      if (!rows || rows.length === 0) return '<div style="color:var(--muted);font-size:13px;padding:10px 0;">No records found.</div>';
+      return `<div style="overflow-x:auto;"><table class="mini-table"><thead><tr>${headers.map((h) => `<th>${escHtml(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    }
+
+    async function openVendorDetail(shopId) {
+      const modal = document.getElementById('vendorDetailModal');
+      modal.style.display = 'flex';
+      document.getElementById('vdLoading').style.display = 'block';
+      document.getElementById('vdLoading').textContent = 'Loading vendor details...';
+      document.getElementById('vdContent').style.display = 'none';
+      document.getElementById('vdTitle').textContent = 'Vendor Details';
+      document.getElementById('vdSubtitle').textContent = '';
+      try {
+        const res = await fetch(`/api/admin/vendors/${shopId}/detail`, { headers: getHeaders() });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to load vendor');
+        window._vendorDetail = data;
+        const v = data.vendor || {};
+        document.getElementById('vdTitle').textContent = v.name || v.slug || 'Vendor';
+        document.getElementById('vdSubtitle').textContent = `${v.slug || ''} · ${v.ownerEmail || ''}`;
+        renderVendorDetail();
+        document.getElementById('vdLoading').style.display = 'none';
+        document.getElementById('vdContent').style.display = 'block';
+        switchVendorTab('overview');
+      } catch (err) {
+        document.getElementById('vdLoading').textContent = 'Error: ' + (err.message || err);
+      }
+    }
+
+    function closeVendorDetail() {
+      document.getElementById('vendorDetailModal').style.display = 'none';
+      window._vendorDetail = null;
+    }
+
+    function switchVendorTab(name) {
+      document.querySelectorAll('#vendorDetailModal .vd-tab').forEach((el) => el.classList.toggle('active', el.dataset.vdtab === name));
+      document.querySelectorAll('#vendorDetailModal .vd-section').forEach((el) => el.classList.toggle('active', el.id === `vdSec-${name}`));
+    }
+
+    function renderVendorDetail() {
+      const d = window._vendorDetail;
+      if (!d) return;
+      renderVendorOverview(d);
+      renderVendorSubscription(d);
+      renderVendorOrders(d);
+      renderVendorPayments(d);
+      renderVendorSettlements(d);
+      renderVendorAnalytics(d);
+    }
+
+    function renderVendorOverview(d) {
+      const v = d.vendor || {};
+      const es = v.easySplit || {};
+      const loc = v.location || {};
+      const access = v.subscriptionAccess || {};
+      const po = v.printOptions || {};
+      const el = document.getElementById('vdSec-overview');
+      el.innerHTML = `
+        ${vdKv([
+          ['Shop', escHtml(v.name || '-')],
+          ['Slug', `<code>${escHtml(v.slug || '-')}</code>`],
+          ['Owner Email', escHtml(v.ownerEmail || '-')],
+          ['Contact', escHtml(v.contactPhone || '-')],
+          ['Location', escHtml(loc.address || loc.mapsUrl || '-')],
+          ['Shop Status', vdBadge(v.isActive ? 'ACTIVE' : 'INACTIVE', v.isActive ? 'badge-active' : 'badge-notreg')],
+          ['Created', vdDate(v.createdAt)],
+          ['Easy Split', vdBadge(es.status || 'NOT_REGISTERED', es.status === 'ACTIVE' ? 'badge-active' : 'badge-pending')],
+          ['Vendor ID', `<code>${escHtml(es.vendorId || '-')}</code>`],
+          ['Commission', `${escHtml(es.commissionPercent ?? '-')}%`],
+          ['Access', vdBadge(access.suspended ? 'SUSPENDED' : 'ACTIVE', access.suspended ? 'badge-notreg' : 'badge-active')],
+          ['Suspend Reason', escHtml(access.reason || '-')]
+        ])}
+        <div class="card-label" style="margin:4px 0 10px;">Print Options</div>
+        ${vdKv([
+          ['Color / BW', `${po.allowColor === false ? 'No' : 'Yes'} / ${po.allowBW === false ? 'No' : 'Yes'}`],
+          ['Duplex', escHtml(po.defaultDuplex || '-')],
+          ['Pages / Sheet', escHtml(po.defaultPagesPerSheet ?? (po.allow2on1 ? 2 : 1))],
+          ['Max Copies', escHtml(po.maxCopies ?? '-')],
+          ['Orientation', escHtml(po.defaultOrientation || '-')],
+          ['2-on-1', po.allow2on1 === false ? 'Disabled' : 'Enabled']
+        ])}
+      `;
+    }
+
+    function renderVendorSubscription(d) {
+      const sub = d.subscription || {};
+      const pc = d.planConfig || {};
+      const u = d.usage || {};
+      const b = d.billingStats || {};
+      const overrides = d.vendor?.billingOverrides || {};
+      const el = document.getElementById('vdSec-subscription');
+      const overrideRows = Object.entries(overrides.plans || {}).map(([plan, o]) => [
+        `<span class="badge badge-active">${escHtml(plan)}</span>`,
+        escHtml(o.monthlyPriceRupees ? `M ₹${o.monthlyPriceRupees}` : ''),
+        escHtml(o.yearlyPriceRupees ? `Y ₹${o.yearlyPriceRupees}` : ''),
+        escHtml(o.discountPercent ? `${o.discountPercent}% off` : '-'),
+        escHtml(o.note || '-')
+      ]);
+      const historyRows = (d.billingHistory || []).map((h) => [
+        vdDate(h.date),
+        `<span class="badge badge-active">${escHtml(h.plan || '-')}</span>`,
+        escHtml(h.planName || ''),
+        escHtml(h.billingCycle || 'monthly'),
+        `<strong>${vdMoney(h.amountRupees)}</strong>`,
+        vdBadge(h.status || '-', h.status === 'PAID' ? 'badge-active' : (h.status === 'ADMIN' ? 'badge-pending' : 'badge-notreg')),
+        escHtml(h.txnId || h.checkoutOrderId || h.id || '-'),
+        escHtml(h.note || '-'),
+        vdDay(h.validUntil || h.expiryDate)
+      ]);
+      el.innerHTML = `
+        ${vdKv([
+          ['Current Plan', `<span class="badge badge-active">${escHtml(pc.name || sub.plan || 'FREE')}</span>`],
+          ['Plan ID', escHtml(sub.plan || 'FREE')],
+          ['Billing Cycle', escHtml(sub.billingCycle || 'monthly')],
+          ['Status', vdBadge(sub.status || 'TRIAL', sub.status === 'ACTIVE' ? 'badge-active' : 'badge-pending')],
+          ['Expiry', vdDay(sub.expiryDate)],
+          ['Days Left', escHtml(u.daysRemaining ?? '-')],
+          ['Orders This Month', `<strong>${sub.ordersThisMonth ?? 0}</strong> / ${sub.monthlyOrderLimit >= 999999 ? 'Unlimited' : (sub.monthlyOrderLimit ?? 0)}${sub.monthlyOrderLimitOverride ? ' <span style="font-size:10px;color:#fbbf24;">custom</span>' : ''}`],
+          ['Usage', `${u.usagePercent ?? 0}%`],
+          ['Grace Left', escHtml(u.graceRemaining ?? '-')],
+          ['Can Print', vdBadge(u.canPrint ? 'YES' : 'NO', u.canPrint ? 'badge-active' : 'badge-notreg')],
+          ['Total Billed', vdMoney(u.totalBilledRupees ?? b.totalBilledRupees)],
+          ['Admin Note', escHtml(sub.adminNote || '-')]
+        ])}
+        ${overrides.notes ? `<div class="card" style="margin-bottom:14px;font-size:13px;color:var(--muted);">Discount notes: ${escHtml(overrides.notes)}</div>` : ''}
+        <div class="card-label" style="margin:6px 0 8px;">Per-shop Price Overrides</div>
+        ${vdTable(['Plan', 'Monthly', 'Yearly', 'Discount', 'Note'], overrideRows)}
+        <div class="card-label" style="margin:18px 0 8px;">Billing / Purchase History</div>
+        ${vdTable(['Date', 'Plan', 'Plan Name', 'Cycle', 'Amount', 'Status', 'Txn / ID', 'Note', 'Valid Until'], historyRows)}
+      `;
+    }
+
+    function renderVendorOrders(d) {
+      const a = d.analytics || {};
+      const el = document.getElementById('vdSec-orders');
+      const rows = (d.orders || []).map((o) => [
+        `<code>${escHtml(o.orderId || '-')}</code>`,
+        escHtml(o.customerName || 'Customer'),
+        escHtml(o.customerPhone || ''),
+        vdBadge(o.status || '-', o.status === 'COMPLETED' ? 'badge-active' : (o.status === 'REFUND_PENDING' ? 'badge-notreg' : 'badge-pending')),
+        vdMoney((o.pricing?.amountPaise || 0) / 100),
+        o.payAtCounter ? 'Counter' : 'Online',
+        vdDate(o.createdAt)
+      ]);
+      el.innerHTML = `
+        ${vdKv([
+          ['Total Orders', escHtml(a.totalOrders ?? 0)],
+          ['Paid Orders', escHtml(a.paidOrders ?? 0)],
+          ['Gross Revenue', vdMoney(a.grossRevenueRupees)],
+          ['Platform Fee', vdMoney(a.platformFeeRupees)],
+          ['Vendor Share', vdMoney(a.vendorShareRupees)],
+          ['Avg Order', vdMoney(a.avgOrderValueRupees)],
+          ['Last Order', vdDate(a.lastOrderAt)]
+        ])}
+        <div class="card-label" style="margin:6px 0 8px;">Recent Orders (latest 50)</div>
+        ${vdTable(['Order ID', 'Customer', 'Phone', 'Status', 'Amount', 'Mode', 'Date'], rows)}
+      `;
+    }
+
+    function renderVendorPayments(d) {
+      const b = d.billingStats || {};
+      const el = document.getElementById('vdSec-payments');
+      const checkoutRows = (d.subscriptionCheckouts || []).map((c) => [
+        `<code>${escHtml(c.orderId || '-')}</code>`,
+        `<span class="badge badge-active">${escHtml(c.planId || '-')}</span>`,
+        escHtml(c.billingCycle || 'monthly'),
+        vdMoney(c.expectedAmountRupees),
+        vdBadge(c.status || 'PENDING', c.status === 'COMPLETED' ? 'badge-active' : 'badge-pending'),
+        vdDate(c.createdAt),
+        escHtml(c.paymentTxnId || '-')
+      ]);
+      const purchaseRows = (d.billingHistory || []).filter((h) => h.plan !== 'FREE' && (h.status === 'PAID' || h.status === 'ADMIN' || Number(h.amountRupees) > 0)).map((h) => [
+        vdDate(h.date),
+        `<span class="badge badge-active">${escHtml(h.plan || '-')}</span>`,
+        escHtml(h.billingCycle || 'monthly'),
+        vdMoney(h.amountRupees),
+        vdBadge(h.status || '-', h.status === 'PAID' ? 'badge-active' : 'badge-pending'),
+        escHtml(h.txnId || h.checkoutOrderId || h.id || '-')
+      ]);
+      el.innerHTML = `
+        ${vdKv([
+          ['Paid Revenue', vdMoney(b.paidRevenueRupees)],
+          ['Admin Granted', vdMoney(b.adminGrantedRupees)],
+          ['Purchases', escHtml(b.purchaseCount ?? 0)],
+          ['Paid Purchases', escHtml(b.paidPurchaseCount ?? 0)],
+          ['Admin Grants', escHtml(b.adminGrantCount ?? 0)],
+          ['Last Purchase', vdDate(b.lastPurchaseAt)]
+        ])}
+        <div class="card-label" style="margin:6px 0 8px;">Subscription Checkouts</div>
+        ${vdTable(['Checkout ID', 'Plan', 'Cycle', 'Expected', 'Status', 'Created', 'Txn'], checkoutRows)}
+        <div class="card-label" style="margin:18px 0 8px;">Completed / Granted Purchases</div>
+        ${vdTable(['Date', 'Plan', 'Cycle', 'Amount', 'Status', 'Txn / ID'], purchaseRows)}
+      `;
+    }
+
+    function renderVendorSettlements(d) {
+      const el = document.getElementById('vdSec-settlements');
+      const rows = (d.settlements || []).map((s) => [
+        `<code>${escHtml(s.settlementId || '-')}</code>`,
+        escHtml(s.eventType || '-'),
+        `<code>${escHtml(s.orderId || '-')}</code>`,
+        vdMoney(s.amountRupees),
+        vdBadge(s.status || '-', s.status === 'SUCCESS' ? 'badge-active' : 'badge-pending'),
+        vdDate(s.createdAt)
+      ]);
+      el.innerHTML = `
+        <div class="card-label" style="margin:0 0 8px;">Easy Split Settlements (latest 50)</div>
+        ${vdTable(['Settlement ID', 'Event', 'Order ID', 'Amount', 'Status', 'Date'], rows)}
+      `;
+    }
+
+    function renderVendorAnalytics(d) {
+      const b = d.billingStats || {};
+      const a = d.analytics || {};
+      const u = d.usage || {};
+      const el = document.getElementById('vdSec-analytics');
+      const cycleMap = {};
+      (d.billingHistory || []).forEach((h) => {
+        if (!h || h.plan === 'FREE') return;
+        if (!(h.status === 'PAID' || h.status === 'ADMIN' || Number(h.amountRupees) > 0)) return;
+        const c = h.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+        cycleMap[c] = cycleMap[c] || { count: 0, paid: 0, admin: 0, revenue: 0 };
+        cycleMap[c].count++;
+        if (h.status === 'PAID') { cycleMap[c].paid++; cycleMap[c].revenue += Number(h.amountRupees) || 0; }
+        if (h.status === 'ADMIN') cycleMap[c].admin++;
+      });
+      const cycleRows = Object.entries(cycleMap).map(([c, s]) => [
+        escHtml(c), escHtml(s.count), escHtml(s.paid), escHtml(s.admin), vdMoney(s.revenue)
+      ]);
+      el.innerHTML = `
+        ${vdKv([
+          ['Total Billed', vdMoney(b.totalBilledRupees)],
+          ['Paid Revenue', vdMoney(b.paidRevenueRupees)],
+          ['Admin Granted', vdMoney(b.adminGrantedRupees)],
+          ['Purchases', escHtml(b.purchaseCount ?? 0)],
+          ['Order Revenue', vdMoney(a.grossRevenueRupees)],
+          ['Vendor Payout', vdMoney(a.vendorShareRupees)],
+          ['Usage', `${u.usagePercent ?? 0}%`],
+          ['Can Print', u.canPrint ? 'Yes' : 'No']
+        ])}
+        <div class="card-label" style="margin:6px 0 8px;">Purchases by Billing Cycle</div>
+        ${vdTable(['Cycle', 'Purchases', 'Paid', 'Admin', 'Paid Revenue'], cycleRows)}
+      `;
     }
 
     function openSubscriberModal(shopId) {

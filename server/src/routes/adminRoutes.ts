@@ -54,6 +54,132 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
     };
   };
 
+  const ACTIVE_ORDER_STATUSES = ['PAID', 'QUEUED', 'DOWNLOADING', 'PRINT_SUBMITTED', 'COMPLETED'] as const;
+  const roundMoney = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+  const summarizeBillingHistory = (history: any[] = []) => {
+    const entries = Array.isArray(history) ? history : [];
+    const purchases = entries.filter((h) => h && h.plan && h.plan !== 'FREE' &&
+      (h.status === 'PAID' || h.status === 'ADMIN' || Number(h.amountRupees) > 0));
+    const paid = purchases.filter((h) => h.status === 'PAID');
+    const admin = purchases.filter((h) => h.status === 'ADMIN');
+    const sumAmount = (arr: any[]) => arr.reduce((s, h) => s + (Number(h?.amountRupees) || 0), 0);
+    const lastTs = purchases
+      .map((h) => new Date(h.date).getTime())
+      .filter((t) => Number.isFinite(t))
+      .sort((a, b) => b - a)[0];
+    return {
+      totalBilledRupees: roundMoney(entries.reduce((s, h) => s + (Number(h?.amountRupees) || 0), 0)),
+      purchaseCount: purchases.length,
+      paidPurchaseCount: paid.length,
+      adminGrantCount: admin.length,
+      paidRevenueRupees: roundMoney(sumAmount(paid)),
+      adminGrantedRupees: roundMoney(sumAmount(admin)),
+      lastPurchaseAt: lastTs ? new Date(lastTs) : null
+    };
+  };
+
+  const getSubscriptionAnalytics = async () => {
+    const shops = await db.collection<ShopDocument>('shops')
+      .find({})
+      .project({ name: 1, slug: 1, subscription: 1, subscriptionAccess: 1, isActive: 1, createdAt: 1 })
+      .toArray();
+
+    const now = Date.now();
+    const currentPlanDistribution: Record<string, number> = {};
+    const planPurchaseStats: Record<string, { purchases: number; paidPurchases: number; adminGrants: number; paidRevenueRupees: number; adminGrantedRupees: number }> = {};
+    const cycleStats: Record<string, { purchases: number; paidRevenueRupees: number; adminGrantedRupees: number }> = {};
+    const recentPurchases: any[] = [];
+
+    let totalPlanPurchases = 0;
+    let paidRevenueRupees = 0;
+    let adminGrantedRupees = 0;
+    let activePaidSubscribers = 0;
+    let suspendedSubscribers = 0;
+
+    for (const shop of shops) {
+      const sub = shop.subscription;
+      const plan = sub?.plan || 'FREE';
+      const status = sub?.status || 'TRIAL';
+      const expired = sub?.expiryDate ? new Date(sub.expiryDate).getTime() < now : false;
+      const suspended = Boolean(shop.subscriptionAccess?.suspended) || status === 'SUSPENDED';
+      const isPaidCurrent = plan !== 'FREE' && status === 'ACTIVE' && !expired;
+
+      if (isPaidCurrent) activePaidSubscribers++;
+      if (plan !== 'FREE' && suspended) suspendedSubscribers++;
+      currentPlanDistribution[plan] = (currentPlanDistribution[plan] || 0) + 1;
+
+      const history = Array.isArray(sub?.history) ? sub.history : [];
+      for (const h of history) {
+        if (!h || h.plan === 'FREE') continue;
+        const isPurchase = h.status === 'PAID' || h.status === 'ADMIN' || Number(h.amountRupees) > 0;
+        if (!isPurchase) continue;
+
+        totalPlanPurchases++;
+        const amt = Number(h.amountRupees) || 0;
+        const isPaid = h.status === 'PAID';
+        const isAdmin = h.status === 'ADMIN';
+        if (isPaid) paidRevenueRupees += amt;
+        if (isAdmin) adminGrantedRupees += amt;
+
+        const purchasePlan = h.plan || plan;
+        planPurchaseStats[purchasePlan] = planPurchaseStats[purchasePlan] || { purchases: 0, paidPurchases: 0, adminGrants: 0, paidRevenueRupees: 0, adminGrantedRupees: 0 };
+        planPurchaseStats[purchasePlan].purchases++;
+        if (isPaid) {
+          planPurchaseStats[purchasePlan].paidPurchases++;
+          planPurchaseStats[purchasePlan].paidRevenueRupees += amt;
+        }
+        if (isAdmin) {
+          planPurchaseStats[purchasePlan].adminGrants++;
+          planPurchaseStats[purchasePlan].adminGrantedRupees += amt;
+        }
+
+        const cycle = h.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+        cycleStats[cycle] = cycleStats[cycle] || { purchases: 0, paidRevenueRupees: 0, adminGrantedRupees: 0 };
+        cycleStats[cycle].purchases++;
+        if (isPaid) cycleStats[cycle].paidRevenueRupees += amt;
+        if (isAdmin) cycleStats[cycle].adminGrantedRupees += amt;
+
+        recentPurchases.push({
+          shopId: shop._id.toString(),
+          shopName: shop.name,
+          shopSlug: shop.slug,
+          plan: purchasePlan,
+          planName: h.planName,
+          billingCycle: cycle,
+          amountRupees: amt,
+          status: h.status,
+          date: h.date,
+          txnId: h.txnId,
+          checkoutOrderId: h.checkoutOrderId,
+          note: h.note
+        });
+      }
+    }
+
+    recentPurchases.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+    const [pendingCheckouts, completedCheckouts] = await Promise.all([
+      db.collection('subscription_checkouts').countDocuments({ status: 'PENDING' }),
+      db.collection('subscription_checkouts').countDocuments({ status: 'COMPLETED' })
+    ]);
+
+    return {
+      totalVendors: shops.length,
+      activePaidSubscribers,
+      suspendedSubscribers,
+      currentPlanDistribution,
+      planPurchaseStats,
+      cycleStats,
+      totalPlanPurchases,
+      paidRevenueRupees: roundMoney(paidRevenueRupees),
+      adminGrantedRupees: roundMoney(adminGrantedRupees),
+      pendingCheckouts,
+      completedCheckouts,
+      recentPurchases: recentPurchases.slice(0, 12)
+    };
+  };
+
   // Security Guard: Check Admin Authorization for protected admin endpoints
   fastify.addHook('preHandler', async (request, reply) => {
     const url = request.url;
@@ -129,7 +255,8 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
       totalPaidOrders,
       ledgerAggregation,
       settlementsCount,
-      recentSettlements
+      recentSettlements,
+      subscriptionAnalytics
     ] = await Promise.all([
       db.collection('shops').countDocuments({}),
       db.collection('shops').countDocuments({ isActive: true }),
@@ -146,7 +273,8 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
         }
       ]).toArray(),
       db.collection('settlements').countDocuments({}),
-      db.collection<SettlementDocument>('settlements').find({}).sort({ createdAt: -1 }).limit(10).toArray()
+      db.collection<SettlementDocument>('settlements').find({}).sort({ createdAt: -1 }).limit(10).toArray(),
+      getSubscriptionAnalytics()
     ]);
 
     const gross = (ledgerAggregation[0]?.totalGrossPaise || 0) / 100;
@@ -164,6 +292,7 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
         vendorPayoutsRupees: vendorPayouts.toFixed(2),
         settlementsLogged: settlementsCount
       },
+      subscriptionAnalytics,
       recentSettlements
     });
   });
@@ -177,6 +306,7 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
 
     const vendors = await Promise.all(shops.map(async (s) => {
       const subInfo = await getShopSubscription(db, s._id);
+      const billingStats = summarizeBillingHistory(subInfo.billingHistory);
       return {
         shopId: s._id.toString(),
         name: s.name,
@@ -198,6 +328,7 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
           lastUpgradeDate: subInfo.subscription.lastUpgradeDate,
           adminNote: subInfo.subscription.adminNote
         },
+        billingStats,
         billingOverrides: s.billingOverrides || null,
         subscriptionAccess: s.subscriptionAccess || null,
         accessSuspended: Boolean(s.subscriptionAccess?.suspended) || subInfo.subscription.status === 'SUSPENDED',
@@ -212,6 +343,121 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
     }));
 
     return reply.send({ vendors });
+  });
+
+  // Full per-vendor detail: profile, subscription, billing history, orders, plan checkouts, settlements & analytics
+  fastify.get<{ Params: { shopId: string } }>('/admin/vendors/:shopId/detail', async (request, reply) => {
+    const { shopId } = request.params;
+    if (!ObjectId.isValid(shopId)) return reply.code(400).send({ error: 'Invalid shopId' });
+    const shop = await db.collection<ShopDocument>('shops').findOne({ _id: new ObjectId(shopId) });
+    if (!shop) return reply.code(404).send({ error: 'Shop not found' });
+
+    const subInfo = await getShopSubscription(db, shop._id);
+    const billingStats = summarizeBillingHistory(subInfo.billingHistory);
+    const paidStatuses = [...ACTIVE_ORDER_STATUSES];
+    const easyVendorId = shop.easySplit?.vendorId;
+
+    const [orders, orderAgg, checkouts, settlements] = await Promise.all([
+      db.collection<OrderDocument>('orders')
+        .find({ shopId: shop._id })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .project({
+          orderId: 1,
+          customerName: 1,
+          customerPhone: 1,
+          pricing: 1,
+          status: 1,
+          payAtCounter: 1,
+          providerOrderId: 1,
+          createdAt: 1,
+          updatedAt: 1
+        })
+        .toArray(),
+      db.collection<OrderDocument>('orders').aggregate([
+        { $match: { shopId: shop._id } },
+        {
+          $group: {
+            _id: null,
+            totalOrders: { $sum: 1 },
+            paidOrders: { $sum: { $cond: [{ $in: ['$status', paidStatuses] }, 1, 0] } },
+            grossPaise: { $sum: { $cond: [{ $in: ['$status', paidStatuses] }, '$pricing.amountPaise', 0] } },
+            platformFeePaise: { $sum: { $cond: [{ $in: ['$status', paidStatuses] }, '$pricing.platformFeePaise', 0] } },
+            vendorSharePaise: { $sum: { $cond: [{ $in: ['$status', paidStatuses] }, '$pricing.vendorSharePaise', 0] } },
+            lastOrderAt: { $max: '$createdAt' }
+          }
+        }
+      ]).toArray(),
+      db.collection('subscription_checkouts')
+        .find({ shopId })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .toArray(),
+      easyVendorId
+        ? db.collection<SettlementDocument>('settlements')
+            .find({ vendorId: easyVendorId })
+            .sort({ createdAt: -1 })
+            .limit(50)
+            .toArray()
+        : Promise.resolve([] as SettlementDocument[])
+    ]);
+
+    const agg = orderAgg[0] || {};
+    const grossRupees = roundMoney((agg.grossPaise || 0) / 100);
+    const paidOrders = Number(agg.paidOrders || 0);
+
+    return reply.send({
+      vendor: {
+        shopId: shop._id.toString(),
+        name: shop.name,
+        slug: shop.slug,
+        ownerEmail: shop.ownerEmail,
+        contactPhone: shop.contactPhone,
+        location: shop.location || null,
+        pricing: shop.pricing,
+        isActive: shop.isActive,
+        subscriptionAccess: shop.subscriptionAccess || null,
+        billingOverrides: shop.billingOverrides || null,
+        easySplit: shop.easySplit || null,
+        printOptions: shop.printOptions || null,
+        createdAt: shop.createdAt,
+        updatedAt: shop.updatedAt
+      },
+      subscription: subInfo.subscription,
+      planConfig: subInfo.planConfig,
+      billingPolicy: subInfo.billingPolicy,
+      plans: subInfo.plans,
+      usage: {
+        usagePercent: subInfo.usagePercent,
+        remainingOrders: subInfo.remainingOrders,
+        daysRemaining: subInfo.daysRemaining,
+        isNearLimit: subInfo.isNearLimit,
+        isLimitReached: subInfo.isLimitReached,
+        graceRemaining: subInfo.graceRemaining,
+        canPrint: subInfo.canPrint,
+        accessSuspended: subInfo.accessSuspended,
+        totalBilledRupees: subInfo.totalBilledRupees
+      },
+      billingStats,
+      billingHistory: subInfo.billingHistory,
+      analytics: {
+        totalOrders: Number(agg.totalOrders || 0),
+        paidOrders,
+        grossRevenueRupees: grossRupees,
+        platformFeeRupees: roundMoney((agg.platformFeePaise || 0) / 100),
+        vendorShareRupees: roundMoney((agg.vendorSharePaise || 0) / 100),
+        avgOrderValueRupees: paidOrders > 0 ? roundMoney(grossRupees / paidOrders) : 0,
+        lastOrderAt: agg.lastOrderAt || null
+      },
+      orders,
+      subscriptionCheckouts: checkouts,
+      settlements
+    });
+  });
+
+  // Platform-wide subscription / plan purchase analytics
+  fastify.get('/admin/analytics/subscriptions', async (_request, reply) => {
+    return reply.send({ analytics: await getSubscriptionAnalytics() });
   });
 
   // ── Subscriber Management: per-shop plan, quota, access & price overrides ──
