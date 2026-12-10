@@ -87,19 +87,21 @@ body {
 
 .brand-section {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 4px 8px 20px;
+  gap: 8px;
+  padding: 4px 8px 16px;
+  text-align: center;
 }
 
 .brand-icon {
   display: none;
 }
 .brand-logo-img {
-  width: 155px;
+  width: 118px;
+  max-width: 100%;
   height: auto;
   object-fit: contain;
-  margin-bottom: 2px;
   flex-shrink: 0;
 }
 .brand-icon svg {
@@ -108,19 +110,28 @@ body {
   fill: #ffffff;
 }
 
+.brand-text {
+  width: 100%;
+  min-width: 0;
+}
 .brand-text h1 {
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 800;
   color: #0f172a;
-  letter-spacing: -0.3px;
+  letter-spacing: -0.2px;
   line-height: 1.15;
-  display: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .brand-text p {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
-  font-weight: 500;
-  margin-top: 1px;
+  font-weight: 600;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .nav-menu {
