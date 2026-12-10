@@ -1097,6 +1097,12 @@ tr:hover td {
   flex-direction: column;
   gap: 14px;
 }
+.qr-card + .qr-card {
+  margin-top: 24px;
+}
+.customer-app-card {
+  border-color: #bfdbfe;
+}
 
 /* 
    SUBSCRIPTION & SUPPORT PAGES

@@ -123,6 +123,23 @@ export function buildApp(db: Db, mongoClient: MongoClient, startWorkers: boolean
     etag: true
   });
 
+  // Customer Android app APK (public download; vendor installer remains private)
+  const customerApkCandidates = [
+    path.join(process.cwd(), 'android', 'QrPrintDesk_Customer.apk'),
+    path.join(process.cwd(), '..', 'android', 'QrPrintDesk_Customer.apk'),
+    path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../../android', 'QrPrintDesk_Customer.apk')
+  ];
+  const customerApkPath = customerApkCandidates.find((candidate) => fs.existsSync(candidate));
+  app.get('/downloads/QrPrintDesk_Customer.apk', async (_request, reply) => {
+    if (!customerApkPath) {
+      return reply.code(404).send({ error: 'Customer app APK not found' });
+    }
+    reply.header('Content-Type', 'application/vnd.android.package-archive');
+    reply.header('Content-Disposition', 'attachment; filename="QrPrintDesk_Customer.apk"');
+    reply.header('Cache-Control', 'public, max-age=3600');
+    return reply.send(fs.createReadStream(customerApkPath));
+  });
+
   // Support /assets/* directly as well as /public/assets/*
   app.get('/assets/*', async (req, reply) => {
     const assetPath = req.url.replace(/^\/assets\//, '').split('?')[0];

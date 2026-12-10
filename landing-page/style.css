@@ -1336,3 +1336,75 @@ footer {
   .contact-grid { grid-template-columns: 1fr; }
   .policy-card { padding: 24px; }
 }
+
+/* Customer app download + Android responsive polish */
+.app-download-card {
+  background: var(--bg-white);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.app-download-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--primary-light);
+  border: 1px solid var(--border-accent);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: var(--radius-full);
+  margin-bottom: 14px;
+}
+.app-download-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 992px) {
+  .app-download-card { padding: 22px; }
+}
+
+@media (max-width: 768px) {
+  .container { padding-left: 16px; padding-right: 16px; }
+  .hero { padding: 48px 0 40px; }
+  .hero-title { font-size: 30px; letter-spacing: -0.6px; }
+  .hero-sub { font-size: 15.5px; }
+  .hero-cta-group { gap: 10px; }
+  .hero-cta-group .btn { width: 100%; }
+  .hero-stats-row { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .hero-stat { padding: 14px 10px; }
+  .hero-stat-val { font-size: 22px; }
+  .section-head { margin-bottom: 36px; }
+  .section-title { font-size: 26px; }
+  .section-sub { font-size: 15px; }
+  .showcase-tab-bar { flex-wrap: wrap; }
+  .window-header { flex-wrap: wrap; gap: 10px; }
+  .window-url { max-width: 100%; font-size: 11px; }
+  .preview-content { padding: 20px 12px; }
+  .pricing-grid { grid-template-columns: 1fr; }
+  .pricing-card.featured { transform: none; }
+  .pricing-num { font-size: 36px; }
+  .calc-card { padding: 20px; gap: 24px; }
+  .calc-results { grid-template-columns: 1fr; }
+  .result-num { font-size: 20px; }
+  .footer-top { grid-template-columns: 1fr; gap: 28px; }
+  .footer-bottom { flex-direction: column; text-align: center; gap: 10px; }
+  .app-download-card { padding: 20px; }
+}
+
+@media (max-width: 480px) {
+  .hero-title { font-size: 26px; }
+  .hero-stats-row { grid-template-columns: 1fr; }
+  .hero-stat-val { font-size: 20px; }
+  .section-title { font-size: 23px; }
+  .app-download-actions .btn { width: 100%; }
+}

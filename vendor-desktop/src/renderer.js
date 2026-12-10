@@ -227,7 +227,7 @@ function setupNavigation() {
       if (target === 'dashboard') refreshDashboard();
       if (target === 'jobs')      loadAllJobs();
       if (target === 'analytics') loadAnalytics(currentAnalyticsPeriod, true);
-      if (target === 'qr')           loadQR();
+      if (target === 'qr')           { loadQR(); loadCustomerAppQR(); }
       if (target === 'settings')     loadSettingsFromServer(true);
       if (target === 'subscription') loadSubscriptionFromServer(true);
     });
@@ -273,6 +273,24 @@ function setupEventListeners() {
   document.getElementById('print-poster-btn').addEventListener('click', printCounterPoster);
   const dlPosterBtn = document.getElementById('download-poster-btn');
   if (dlPosterBtn) dlPosterBtn.addEventListener('click', downloadCounterPoster);
+
+  const copyAppLinkBtn = document.getElementById('copy-app-link-btn');
+  if (copyAppLinkBtn) {
+    copyAppLinkBtn.addEventListener('click', () => {
+      const val = document.getElementById('customer-app-link-input')?.value || '';
+      navigator.clipboard.writeText(val).catch(() => {});
+      copyAppLinkBtn.innerText = 'Copied!';
+      setTimeout(() => { copyAppLinkBtn.innerText = 'Copy'; }, 1800);
+    });
+  }
+  const dlAppBtn = document.getElementById('download-app-apk-btn');
+  if (dlAppBtn) dlAppBtn.addEventListener('click', downloadCustomerApp);
+  const printAppBtn = document.getElementById('print-app-poster-btn');
+  if (printAppBtn) printAppBtn.addEventListener('click', printCustomerAppPoster);
+  const dlAppPosterBtn = document.getElementById('download-app-poster-btn');
+  if (dlAppPosterBtn) dlAppPosterBtn.addEventListener('click', downloadCustomerAppPoster);
+  const reloadAppQrBtn = document.getElementById('reload-app-qr-btn');
+  if (reloadAppQrBtn) reloadAppQrBtn.addEventListener('click', loadCustomerAppQR);
   document.getElementById('save-settings-btn').addEventListener('click', saveSettings);
   document.getElementById('reset-setup-btn').addEventListener('click', () => showSetupModal(true));
   document.getElementById('jobs-status-filter').addEventListener('change', loadAllJobs);
@@ -2150,6 +2168,7 @@ document.addEventListener('keydown', (e) => {
 
 //  QR Page 
 let _cachedQrData = null;
+let _cachedCustomerAppQr = null;
 async function loadQR() {
   if (!config || !config.shopSlug) return;
 
@@ -2317,6 +2336,185 @@ function downloadCounterPoster() {
   a.click();
   document.body.removeChild(a);
   showToast(`Poster downloaded: QrPrintDesk_Poster_${slug}.png`, 'success');
+}
+
+async function loadCustomerAppQR() {
+  if (!config || !config.serverUrl) return;
+  const img = document.getElementById('customer-app-qr-image');
+  const linkInput = document.getElementById('customer-app-link-input');
+  const fallbackUrl = `${config.serverUrl}/downloads/QrPrintDesk_Customer.apk`;
+  if (!img || !linkInput) return;
+
+  if (_cachedCustomerAppQr) {
+    linkInput.value = _cachedCustomerAppQr.apkUrl || fallbackUrl;
+    img.src = _cachedCustomerAppQr.qrDataUrl;
+    img.style.opacity = '1';
+    img.alt = 'Customer App QR';
+    return;
+  }
+
+  img.style.opacity = '0.4'; img.alt = 'Loading...';
+  try {
+    const res = await fetch(`${config.serverUrl}/api/customer-app/qr`);
+    if (res.ok) {
+      const data = await res.json();
+      _cachedCustomerAppQr = data;
+      linkInput.value = data.apkUrl || fallbackUrl;
+      if (data.qrDataUrl) {
+        img.src = data.qrDataUrl;
+        img.style.opacity = '1';
+        img.alt = 'Customer App QR';
+      } else {
+        img.alt = 'QR unavailable';
+        img.style.opacity = '1';
+      }
+    } else {
+      linkInput.value = fallbackUrl;
+      img.alt = `QR error (${res.status})`;
+      img.style.opacity = '1';
+    }
+  } catch (err) {
+    linkInput.value = fallbackUrl;
+    img.alt = 'Server unreachable';
+    img.style.opacity = '1';
+  }
+}
+
+function downloadCustomerApp() {
+  const url = document.getElementById('customer-app-link-input')?.value || _cachedCustomerAppQr?.apkUrl;
+  if (!url) {
+    showToast('Customer app link is not ready yet.', 'error');
+    return;
+  }
+  if (window.electronAPI && window.electronAPI.openExternal) {
+    window.electronAPI.openExternal(url);
+  } else {
+    window.open(url, '_blank');
+  }
+  showToast('Opening APK download...', 'success');
+}
+
+function printCustomerAppPoster() {
+  const qrImg = document.getElementById('customer-app-qr-image');
+  const qrSrc = qrImg && qrImg.src ? qrImg.src : '';
+  const link = document.getElementById('customer-app-link-input')?.value || _cachedCustomerAppQr?.apkUrl || '';
+  const shop = config.shopName || 'QrPrintDesk Counter';
+  const slugHandle = '@' + (config.shopSlug || 'default');
+  if (!qrSrc || qrSrc === '') {
+    showToast('Wait for customer app QR to load before printing.', 'error');
+    return;
+  }
+  const win = window.open('about:blank', '_blank', 'width=820,height=1000');
+  if (!win) { if (link) window.electronAPI.openExternal(link); return; }
+  win.document.write(`<!DOCTYPE html><html><head><title>Customer App QR</title>
+<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,sans-serif;background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:32px}.poster{border:3px solid #1e293b;border-radius:24px;padding:44px 36px;max-width:560px;width:100%;text-align:center}h1{font-size:30px;font-weight:800;color:#0f172a;margin-bottom:6px}h2{font-size:15px;font-weight:500;color:#2563eb;margin-bottom:14px}.handle{display:inline-block;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:6px 16px;border-radius:999px;font-size:15px;font-weight:800;margin-bottom:22px;font-family:monospace}img.qr{width:280px;height:280px;border:2px solid #e2e8f0;border-radius:12px;padding:8px}.steps{margin:24px 0;text-align:left}.step{display:flex;align-items:center;gap:12px;padding:8px 0;font-size:15px;color:#334155;border-bottom:1px solid #f1f5f9}.step-num{background:#2563eb;color:#fff;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}.url{font-size:12px;color:#64748b;font-family:monospace;margin-top:20px;word-break:break-all}@media print{body{padding:0}}</style>
+</head><body><div class="poster">
+<h1>${escHtml(shop)}</h1><h2>Customer Android Share App</h2>
+<div class="handle">Store Username: ${escHtml(slugHandle)}</div>
+<div><img class="qr" src="${qrSrc}" /></div>
+<div class="steps">
+  <div class="step"><span class="step-num">1</span>Install the QrPrintDesk Customer APK</div>
+  <div class="step"><span class="step-num">2</span>Open app &amp; enter store username or scan shop QR</div>
+  <div class="step"><span class="step-num">3</span>Share PDF, photos or ID from Gallery/WhatsApp</div>
+  <div class="step"><span class="step-num">4</span>Collect pickup code &amp; pay at counter</div>
+</div>
+<div class="url">${escHtml(link)}</div>
+</div><script>window.onload=function(){window.print()}<\/script></body></html>`);
+}
+
+function downloadCustomerAppPoster() {
+  const appQrImg = document.getElementById('customer-app-qr-image');
+  const link = document.getElementById('customer-app-link-input')?.value || _cachedCustomerAppQr?.apkUrl || `${config.serverUrl}/downloads/QrPrintDesk_Customer.apk`;
+  const shop = config.shopName || 'QrPrintDesk Counter';
+  const slug = config.shopSlug || 'default';
+  const slugHandle = '@' + slug;
+  if (!appQrImg || !appQrImg.src || !appQrImg.complete || !appQrImg.naturalWidth) {
+    showToast('Wait for customer app QR image to load before downloading poster.', 'error');
+    return;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 1640;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.roundRect(56, 56, 1088, 1528, 44);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#1d4ed8';
+  ctx.beginPath();
+  ctx.roundRect(56, 56, 1088, 250, [44, 44, 0, 0]);
+  ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 54px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(shop.slice(0, 28), 600, 165);
+  ctx.fillStyle = '#dbeafe';
+  ctx.font = '600 28px "Segoe UI", Arial, sans-serif';
+  ctx.fillText('Customer Android Share App', 600, 228);
+
+  ctx.fillStyle = '#eff6ff';
+  ctx.strokeStyle = '#93c5fd';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(350, 340, 500, 66, 33);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#1e40af';
+  ctx.font = 'bold 30px Consolas, monospace';
+  ctx.fillText(`Username: ${slugHandle}`, 600, 383);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(330, 440, 540, 540, 28);
+  ctx.fill();
+  ctx.stroke();
+  ctx.drawImage(appQrImg, 360, 470, 480, 480);
+
+  const steps = [
+    '1. Install QrPrintDesk Customer APK from QR',
+    '2. Open app & enter store username or scan shop QR',
+    '3. Share PDFs, Photos or ID Cards from Gallery/WhatsApp',
+    '4. Collect pickup code & pay directly at counter'
+  ];
+  ctx.textAlign = 'left';
+  let sy = 1075;
+  steps.forEach((step) => {
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(120, sy - 44, 960, 72, 16);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '600 27px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(step, 152, sy + 2);
+    sy += 92;
+  });
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#64748b';
+  ctx.font = '600 24px Consolas, monospace';
+  ctx.fillText(link, 600, 1510);
+
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = `QrPrintDesk_Customer_App_${slug}.png`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  showToast(`Customer app poster downloaded: QrPrintDesk_Customer_App_${slug}.png`, 'success');
 }
 
 //  Printers 

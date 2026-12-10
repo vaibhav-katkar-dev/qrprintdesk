@@ -100,6 +100,33 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
     }
   });
 
+  // Customer Android app QR for vendor desktop / counter posters
+  fastify.get('/customer-app/qr', async (request, reply) => {
+    const baseUrl = (process.env.SERVER_BASE_URL || process.env.SERVER_URL || '').replace(/\/+$/, '');
+    let apkUrl: string;
+    if (baseUrl) {
+      apkUrl = `${baseUrl}/downloads/QrPrintDesk_Customer.apk`;
+    } else {
+      const host = request.headers.host || `localhost:${process.env.PORT || 3000}`;
+      const protocol = request.headers['x-forwarded-proto'] || 'http';
+      apkUrl = `${protocol}://${host}/downloads/QrPrintDesk_Customer.apk`;
+    }
+
+    try {
+      const qrDataUrl = await QRCode.toDataURL(apkUrl, {
+        margin: 2,
+        width: 320,
+        color: {
+          dark: '#0f172a',
+          light: '#ffffff'
+        }
+      });
+      return reply.send({ apkUrl, qrDataUrl, fileName: 'QrPrintDesk_Customer.apk' });
+    } catch (err: any) {
+      return reply.code(500).send({ error: 'Failed to generate customer app QR code: ' + err.message });
+    }
+  });
+
   // Create an order & initiate Cashfree payment session
   fastify.post<{
     Body: {
