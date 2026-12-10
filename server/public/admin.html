@@ -101,8 +101,8 @@
     <div class="topbar">
       <div class="page-title" id="pageTitle">Admin Dashboard</div>
       <div class="auth-badge">
-        <span id="adminStatusText">Connected as Super Admin</span>
-        <button onclick="promptChangeKey()" class="btn btn-secondary">Admin Key</button>
+        <span id="adminStatusText">Login required</span>
+        <button onclick="logoutAdmin()" class="btn btn-secondary">Logout</button>
       </div>
     </div>
 
@@ -435,23 +435,106 @@
     </div>
   </div>
 
+  <!-- Admin Login Modal -->
+  <div id="adminLoginModal" class="modal-backdrop" style="display:flex;">
+    <div class="modal" style="max-width:380px;">
+      <div class="modal-title">Admin Login</div>
+      <div class="form-group">
+        <label class="form-label">Admin Email</label>
+        <input type="email" id="adminLoginEmail" class="form-input" placeholder="admin@example.com" autocomplete="username">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" id="adminLoginPassword" class="form-input" placeholder="••••••••" autocomplete="current-password">
+      </div>
+      <div id="adminLoginError" style="display:none;margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);color:#fca5a5;font-size:12.5px;font-weight:600;"></div>
+      <div class="modal-actions" style="justify-content:space-between;">
+        <span style="font-size:11.5px;color:var(--muted);">Access requires a DB admin user.</span>
+        <button onclick="loginAdmin()" class="btn btn-primary">Login</button>
+      </div>
+    </div>
+  </div>
+
   <script>
-    let adminKey = localStorage.getItem('qrprintdesk_admin_key') || 'admin_secret_key_2026';
+    let adminToken = localStorage.getItem('qrprintdesk_admin_token') || '';
+    let adminSession = null;
+    try { adminSession = JSON.parse(localStorage.getItem('qrprintdesk_admin_session') || 'null'); } catch (_) {}
+
+    const _nativeFetch = window.fetch.bind(window);
+    window.fetch = async (url, opts = {}) => {
+      const res = await _nativeFetch(url, opts);
+      const u = String(url);
+      if (res.status === 401 && u.includes('/api/admin') && !u.includes('/api/admin/auth/login')) {
+        handleUnauthorized();
+      }
+      return res;
+    };
 
     function getHeaders() {
       return {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + adminKey
+        'Authorization': 'Bearer ' + adminToken
       };
     }
 
-    function promptChangeKey() {
-      const newKey = prompt('Enter Admin Secret Key:', adminKey);
-      if (newKey) {
-        adminKey = newKey.trim();
-        localStorage.setItem('qrprintdesk_admin_key', adminKey);
-        loadAll();
+    function setAdminSession(session) {
+      adminSession = session || null;
+      if (adminSession) localStorage.setItem('qrprintdesk_admin_session', JSON.stringify(adminSession));
+      else localStorage.removeItem('qrprintdesk_admin_session');
+      const el = document.getElementById('adminStatusText');
+      if (el) el.textContent = adminSession ? `Connected as ${adminSession.role || 'ADMIN'} (${adminSession.email || adminSession.username || 'admin'})` : 'Login required';
+    }
+
+    function showLogin() {
+      const modal = document.getElementById('adminLoginModal');
+      if (modal) modal.style.display = 'flex';
+      setAdminSession(null);
+    }
+
+    function hideLogin() {
+      const modal = document.getElementById('adminLoginModal');
+      if (modal) modal.style.display = 'none';
+    }
+
+    function handleUnauthorized() {
+      adminToken = '';
+      localStorage.removeItem('qrprintdesk_admin_token');
+      showLogin();
+    }
+
+    async function loginAdmin() {
+      const email = (document.getElementById('adminLoginEmail')?.value || '').trim();
+      const password = document.getElementById('adminLoginPassword')?.value || '';
+      const errEl = document.getElementById('adminLoginError');
+      if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+      if (!email || !password) {
+        if (errEl) { errEl.textContent = 'Enter admin email and password.'; errEl.style.display = 'block'; }
+        return;
       }
+      try {
+        const res = await _nativeFetch('/api/admin/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.token) throw new Error(data.error || 'Login failed');
+        adminToken = data.token;
+        localStorage.setItem('qrprintdesk_admin_token', adminToken);
+        localStorage.removeItem('qrprintdesk_admin_key');
+        setAdminSession(data.admin || {});
+        hideLogin();
+        loadAll();
+      } catch (err) {
+        if (errEl) { errEl.textContent = err.message || 'Login failed'; errEl.style.display = 'block'; }
+      }
+    }
+
+    function logoutAdmin() {
+      adminToken = '';
+      localStorage.removeItem('qrprintdesk_admin_token');
+      localStorage.removeItem('qrprintdesk_admin_key');
+      showLogin();
     }
 
     function switchTab(tabName) {
@@ -1080,7 +1163,20 @@
       loadMetrics();
     }
 
-    loadAll();
+    function initAdmin() {
+      if (adminToken) {
+        if (adminSession) setAdminSession(adminSession);
+        else {
+          const el = document.getElementById('adminStatusText');
+          if (el) el.textContent = 'Connected';
+        }
+        loadAll();
+      } else {
+        showLogin();
+      }
+    }
+
+    initAdmin();
   </script>
 </body>
 </html>

@@ -12,22 +12,21 @@ import {
 } from '../services/cashfree.js';
 import { JobDocument, ShopDocument, OrderDocument, SettlementDocument, LedgerDocument, BillingCyclePolicy, PlanPricingConfig } from '../types.js';
 import { getPlatformSubscriptionConfig, getShopSubscription, grantShopSubscription, VENDOR_PLANS } from '../services/subscription.js';
-
-const ADMIN_SECRET = (process.env.ADMIN_SECRET_KEY || 'admin_secret_key_2026').trim();
+import { findActiveAdminUser, isAllowedAdminRole, normalizeAdminEmail, verifyAdminPassword } from '../services/adminUsers.js';
 
 export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts) => {
   const db = opts.db;
   const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
   const hashAdminToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
   const isAdminAuthorized = async (token: string): Promise<boolean> => {
-    if (!token) return false;
-    if (token === ADMIN_SECRET) return true;
-    if (!token.startsWith('admin_token_')) return false;
+    if (!token || !token.startsWith('admin_token_')) return false;
     const session = await db.collection('admin_sessions').findOne({
       tokenHash: hashAdminToken(token),
       expiresAt: { $gt: new Date() }
     });
-    return Boolean(session);
+    if (!session || !session.email) return false;
+    const adminUser = await findActiveAdminUser(db, session.email);
+    return Boolean(adminUser);
   };
 
   // Security Guard: Check Admin Authorization for protected admin endpoints
@@ -48,13 +47,20 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
     }
   });
 
-  // Admin Auth Login
+  // Admin Auth Login (DB admin_users only — no shared secret bypass)
   fastify.post<{
-    Body: { password?: string; username?: string };
+    Body: { email?: string; password?: string; username?: string };
   }>('/admin/auth/login', async (request, reply) => {
-    const { password } = request.body || {};
-    if (!password || password !== ADMIN_SECRET) {
-      return reply.code(401).send({ error: 'Invalid admin password' });
+    const body = request.body || {};
+    const email = normalizeAdminEmail(body.email || body.username || '');
+    const password = String(body.password || '');
+    if (!email || !password) {
+      return reply.code(401).send({ error: 'Invalid admin credentials' });
+    }
+
+    const adminUser = await findActiveAdminUser(db, email);
+    if (!adminUser || !verifyAdminPassword(password, adminUser.passwordHash)) {
+      return reply.code(401).send({ error: 'Invalid admin credentials' });
     }
 
     const token = `admin_token_${crypto.randomBytes(24).toString('hex')}`;
@@ -62,7 +68,10 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
     await db.collection('admin_sessions').deleteMany({ expiresAt: { $lt: now } });
     await db.collection('admin_sessions').insertOne({
       tokenHash: hashAdminToken(token),
-      username: (request.body?.username || 'admin').slice(0, 80),
+      email: adminUser.email,
+      username: (adminUser.username || adminUser.email).slice(0, 80),
+      role: String(adminUser.role || 'ADMIN').toUpperCase(),
+      adminUserId: adminUser._id,
       createdAt: now,
       expiresAt: new Date(now.getTime() + ADMIN_SESSION_TTL_MS)
     });
@@ -71,8 +80,9 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
       success: true,
       token,
       admin: {
-        role: 'SUPER_ADMIN',
-        username: request.body?.username || 'admin',
+        email: adminUser.email,
+        username: adminUser.username || adminUser.email,
+        role: String(adminUser.role || 'ADMIN').toUpperCase(),
         loginTime: now.toISOString()
       }
     });

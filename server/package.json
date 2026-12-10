@@ -11,6 +11,7 @@
     "start": "tsx src/server.ts",
     "dev": "tsx watch src/server.ts",
     "seed": "tsx src/seed.ts",
+    "admin:create": "tsx src/createAdminUser.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "loadtest": "node tests/load_test.js",

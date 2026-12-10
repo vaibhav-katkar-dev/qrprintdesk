@@ -353,7 +353,7 @@ export interface AdminUserDocument {
   username: string;
   email: string;
   passwordHash: string;
-  role: 'SUPER_ADMIN' | 'FINANCE_ADMIN';
+  role: 'SUPER_ADMIN' | 'FINANCE_ADMIN' | 'ADMIN';
   token?: string;
   isActive: boolean;
   createdAt: Date;
