@@ -73,6 +73,9 @@ install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$PM2_HOME_DIR" "$PM2_HOME_DIR
 chown "$SERVICE_USER:$SERVICE_GROUP" "$SERVER_DIR/.env"
 chmod 600 "$SERVER_DIR/.env"
 
+# Installer is private; remove any stale public copy so it cannot be downloaded.
+rm -f "$SERVER_DIR/public/QrPrintDesk_Vendor_Setup.exe"
+
 # ── Deps (reinstall when package files are newer than node_modules) ──
 need_deps=0
 if [[ ! -f "$SERVER_DIR/node_modules/tsx/dist/cli.mjs" ]]; then need_deps=1; fi

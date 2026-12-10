@@ -80,6 +80,20 @@ export function buildApp(db: Db, mongoClient: MongoClient, startWorkers: boolean
     }
   });
 
+  // Block public installer/executable downloads; vendor app is distributed privately only.
+  app.addHook('onRequest', async (request, reply) => {
+    let pathname = (request.raw.url || request.url || '').split('?')[0];
+    try {
+      pathname = decodeURIComponent(pathname);
+    } catch {
+      // keep raw pathname if decoding fails
+    }
+    const lowerPath = pathname.replace(/\/+$/, '').toLowerCase();
+    if (lowerPath.endsWith('.exe')) {
+      return reply.code(404).send({ error: 'Not found' });
+    }
+  });
+
   // Register Multipart plugin for direct file uploads (uses MAX_FILE_SIZE_BYTES, streamed to disk)
   app.register(fastifyMultipart, {
     limits: {
@@ -171,7 +185,7 @@ export function buildApp(db: Db, mongoClient: MongoClient, startWorkers: boolean
   app.get('/login', serveVendorPortal);
   app.get('/portal', serveVendorPortal);
 
-  // Marketing and legal static pages + direct setup download
+  // Marketing and legal static pages
   const publicStaticFiles: Record<string, string> = {
     '/about': 'about.html',
     '/about.html': 'about.html',
@@ -185,8 +199,7 @@ export function buildApp(db: Db, mongoClient: MongoClient, startWorkers: boolean
     '/refund': 'refund-policy.html',
     '/shipping-policy.html': 'shipping-policy.html',
     '/shipping': 'shipping-policy.html',
-    '/style.css': 'style.css',
-    '/QrPrintDesk_Vendor_Setup.exe': 'QrPrintDesk_Vendor_Setup.exe'
+    '/style.css': 'style.css'
   };
   for (const [routePath, filename] of Object.entries(publicStaticFiles)) {
     app.get(routePath, async (req, reply) => {

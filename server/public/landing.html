@@ -36,11 +36,8 @@
       </ul>
 
       <div class="nav-actions">
-        <a href="https://print.qrprintdesk.in/vendor-portal.html" target="_blank" class="btn btn-secondary">Vendor Portal</a>
-        <a href="#download" class="btn btn-primary">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Desktop App
-        </a>
+        <a href="https://print.qrprintdesk.in/vendor-portal.html" target="_blank" class="btn btn-secondary">Vendor Login</a>
+        <a href="#access-form" class="btn btn-primary">Request Access</a>
         <button class="nav-toggle" aria-label="Toggle menu">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
@@ -65,14 +62,12 @@
         Walk-in customers scan your counter QR standee, upload documents directly from their mobile phones, configure page options, and pay via instant UPI or Cash. Zero pendrive viruses, zero WhatsApp clutter, zero counter arguments.
       </p>
 
-      <div class="hero-cta-group" id="download">
-        <a href="https://print.qrprintdesk.in/QrPrintDesk_Vendor_Setup.exe" class="btn btn-primary btn-lg">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Vendor Station (Windows 64-bit)
+      <div class="hero-cta-group" id="access">
+        <a href="#access-form" class="btn btn-primary btn-lg">
+          Request Vendor Access
         </a>
-        <a href="https://print.qrprintdesk.in/shop/default" target="_blank" class="btn btn-secondary btn-lg">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-          Try Live Customer PWA Demo
+        <a href="https://print.qrprintdesk.in/vendor-portal.html" target="_blank" class="btn btn-secondary btn-lg">
+          Vendor Login
         </a>
       </div>
 
@@ -440,8 +435,8 @@
               <li class="pricing-feature-item"><span class="pricing-check">✓</span> Email support</li>
             </ul>
           </div>
-          <a href="https://print.qrprintdesk.in/QrPrintDesk_Vendor_Setup.exe" class="btn btn-secondary" style="width:100%;">
-            Start Free (100 Orders)
+          <a href="#access-form" class="btn btn-secondary" style="width:100%;">
+            Request Access
           </a>
         </div>
 
@@ -719,20 +714,45 @@
     </div>
   </section>
 
+  <!-- Vendor Access Request -->
+  <section class="container" id="access-form" style="padding: 60px 24px;">
+    <div class="section-head">
+      <span class="section-tag">EARLY ACCESS</span>
+      <h2 class="section-title">Request Vendor Access</h2>
+      <p class="section-sub">The Vendor Station installer is shared privately after verification. Existing vendors can use Vendor Login anytime.</p>
+    </div>
+
+    <div class="calc-card" style="max-width:720px;margin:0 auto;">
+      <div style="display:grid;gap:14px;">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center;font-size:13px;color:var(--muted);">
+          <span>Access is provided manually on mail only:</span>
+          <a href="mailto:qrprintdesk@gmail.com" style="color:#2563eb;font-weight:700;">qrprintdesk@gmail.com</a>
+        </div>
+        <form action="https://api.web3forms.com/submit" method="POST" style="display:grid;gap:12px;">
+          <input type="hidden" name="access_key" value="83dd55fa-8125-4e37-88f0-4fddcd089c51">
+          <input type="hidden" name="subject" value="QrPrintDesk Vendor Access Request">
+          <input type="text" name="name" required placeholder="Your name" style="width:100%;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;">
+          <input type="email" name="email" required placeholder="Email address" style="width:100%;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;">
+          <textarea name="message" required rows="5" placeholder="Shop name, city, printer details and plan interest..." style="width:100%;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;resize:vertical;"></textarea>
+          <button type="submit" class="btn btn-primary" style="justify-content:center;">Request Access</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
   <!-- Bottom CTA Banner -->
   <section class="container">
     <div class="cta-banner">
       <h2 class="cta-title">Ready to Modernize Your Xerox Counter?</h2>
       <p class="cta-sub">
-        Download the Vendor Station for Windows, set up your store in 60 seconds, and start accepting automated contactless print orders today.
+        Request private Vendor Station access, set up your store in 60 seconds, and start accepting automated contactless print orders today.
       </p>
       <div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap;">
-        <a href="https://print.qrprintdesk.in/QrPrintDesk_Vendor_Setup.exe" class="btn btn-primary btn-lg">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Desktop App (Free Setup)
+        <a href="#access-form" class="btn btn-primary btn-lg">
+          Request Access
         </a>
         <a href="https://print.qrprintdesk.in/vendor-portal.html" target="_blank" class="btn btn-secondary btn-lg">
-          Open Vendor Web Portal
+          Vendor Login
         </a>
       </div>
     </div>
@@ -838,8 +858,8 @@
             return '<div class="pricing-card' + (p.popular ? ' featured' : '') + '">' +
               (p.popular ? '<span class="pricing-badge">Most Popular</span>' : '') +
               '<div><div class="pricing-tier">' + p.name + '</div><div class="pricing-amount-box">' + priceHtml + '</div><ul class="pricing-features-list">' + feats + '</ul></div>' +
-              '<a href="' + (isFree ? '/QrPrintDesk_Vendor_Setup.exe' : '/vendor-portal.html?tab=plans&upgrade=' + k) + '" class="btn ' + (p.popular ? 'btn-primary' : 'btn-secondary') + '" style="width:100%;">' +
-              (isFree ? 'Start Free (' + p.monthlyOrderLimit + ' Orders)' : 'Choose ' + p.name) + '</a></div>';
+              '<a href="' + (isFree ? '#access-form' : '/vendor-portal.html?tab=plans&upgrade=' + k) + '" class="btn ' + (p.popular ? 'btn-primary' : 'btn-secondary') + '" style="width:100%;">' +
+              (isFree ? 'Request Access' : 'Choose ' + p.name) + '</a></div>';
           }).join('');
         })
         .catch(function() {});

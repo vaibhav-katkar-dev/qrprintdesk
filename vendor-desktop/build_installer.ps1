@@ -79,11 +79,7 @@ if ($LASTEXITCODE -eq 0) {
     Write-Host "  BUILD SUCCESSFUL! Installer created: $outputExe ($sizeMB MB)"
     Write-Host "=========================================================="
 
-    # Copy to public download and user desktop
-    $publicDest = 'H:\Print\server\public\QrPrintDesk_Vendor_Setup.exe'
-    Copy-Item -Path $outputExe -Destination $publicDest -Force -ErrorAction SilentlyContinue
-    Write-Host "  Copied to Web Public Server: $publicDest"
-
+    # Installer is distributed privately by email/chat only; do not copy it into server/public.
     $desktopDest = Join-Path $env:USERPROFILE 'Desktop\QrPrintDesk_Vendor_Setup.exe'
     Copy-Item -Path $outputExe -Destination $desktopDest -Force -ErrorAction SilentlyContinue
     Write-Host "  Copied to User Desktop: $desktopDest"
