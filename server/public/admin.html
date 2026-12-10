@@ -204,13 +204,14 @@
                 <th>Slug</th>
                 <th>Plan &amp; Cycle</th>
                 <th>Monthly Orders</th>
+                <th>Access</th>
                 <th>Easy Split Status</th>
                 <th>Bank / UPI</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody id="vendorsTableBody">
-              <tr><td colspan="7" style="text-align: center; color: var(--muted);">Loading vendors...</td></tr>
+              <tr><td colspan="8" style="text-align: center; color: var(--muted);">Loading vendors...</td></tr>
             </tbody>
           </table>
         </div>
@@ -297,6 +298,107 @@
           </p>
           <button onclick="enableSandboxSimulation()" class="btn btn-secondary">Enable Sandbox Simulation</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Subscriber Management Modal -->
+  <div id="subscriberModal" class="modal-backdrop">
+    <div class="modal" style="max-width: 780px;">
+      <div class="modal-title">Manage Subscriber — <span id="subModalShopName"></span></div>
+      <input type="hidden" id="subModalShopId">
+
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Plan</label>
+          <select id="subPlan" class="form-input">
+            <option value="FREE">FREE</option>
+            <option value="STARTER">STARTER</option>
+            <option value="GROWTH">GROWTH</option>
+            <option value="ENTERPRISE">ENTERPRISE</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Billing Cycle</label>
+          <select id="subCycle" class="form-input">
+            <option value="monthly">Monthly</option>
+            <option value="yearly">Yearly</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Status</label>
+          <select id="subStatus" class="form-input">
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="TRIAL">TRIAL</option>
+            <option value="EXPIRED">EXPIRED</option>
+            <option value="SUSPENDED">SUSPENDED</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Expiry Date</label>
+          <input type="datetime-local" id="subExpiry" class="form-input">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Monthly Order Limit Override (blank = plan default)</label>
+          <input type="number" id="subLimit" class="form-input" min="1" max="9999999" placeholder="e.g. 250">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Grace Orders</label>
+          <input type="number" id="subGrace" class="form-input" min="0" max="1000" placeholder="10">
+        </div>
+      </div>
+
+      <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;">
+        <label style="font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="subResetUsage"> Reset this month’s usage to 0
+        </label>
+        <label style="font-size:13px;color:var(--muted);display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="subSuspended"> Suspend access
+        </label>
+      </div>
+      <div class="form-group" style="margin-top:10px;margin-bottom:0;">
+        <label class="form-label">Suspension / Admin Note</label>
+        <input type="text" id="subAdminNote" class="form-input" placeholder="Reason, offer, special terms...">
+      </div>
+
+      <div class="card-label" style="margin-top:16px;">Per-shop price overrides / discounts</div>
+      <div id="subPriceGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px;"></div>
+      <div class="form-group" style="margin-top:10px;margin-bottom:0;">
+        <label class="form-label">Discount notes (optional)</label>
+        <input type="text" id="subBillingNotes" class="form-input" placeholder="e.g. Launch offer for this shop only">
+      </div>
+
+      <div class="card-label" style="margin-top:16px;">Grant plan without payment</div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Plan</label>
+          <select id="subGrantPlan" class="form-input">
+            <option value="STARTER">STARTER</option>
+            <option value="GROWTH">GROWTH</option>
+            <option value="ENTERPRISE">ENTERPRISE</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Cycle</label>
+          <select id="subGrantCycle" class="form-input">
+            <option value="monthly">Monthly</option>
+            <option value="yearly">Yearly</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Amount Rs. (0 = free)</label>
+          <input type="number" id="subGrantAmount" class="form-input" min="0" max="1000000" placeholder="Plan price">
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Days</label>
+          <input type="number" id="subGrantDays" class="form-input" min="1" max="3650" placeholder="30 / 365">
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button onclick="closeSubscriberModal()" class="btn btn-secondary">Close</button>
+        <button onclick="grantSubscriberPlan()" class="btn btn-secondary">Grant Plan</button>
+        <button onclick="saveSubscriber()" class="btn btn-primary">Save Subscriber</button>
       </div>
     </div>
   </div>
@@ -581,9 +683,10 @@
         const data = await res.json();
         const tbody = document.getElementById('vendorsTableBody');
         tbody.innerHTML = '';
+        window.adminVendors = data.vendors || [];
 
         if (!data.vendors || data.vendors.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">No vendors found.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">No vendors found.</td></tr>';
           return;
         }
 
@@ -595,17 +698,31 @@
           const bank = es.bankDetails ? `${es.bankDetails.accountNumber} (${es.bankDetails.ifsc})` : (es.bankDetails?.upiId || 'Not Set');
           const limitLabel = sub.monthlyOrderLimit >= 999999 ? 'Unlimited' : (sub.monthlyOrderLimit || 100);
 
+          const expLabel = sub.expiryDate ? new Date(sub.expiryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+          const customPriceBadge = (v.billingOverrides && v.billingOverrides.plans && Object.keys(v.billingOverrides.plans).length > 0)
+            ? ' <span class="badge badge-pending" title="Custom per-shop pricing">Custom Price</span>'
+            : '';
+          const accessBadge = v.accessSuspended
+            ? '<span class="badge badge-notreg">SUSPENDED</span>'
+            : '<span class="badge badge-active">ACTIVE</span>';
+          const limitCell = `<strong>${sub.ordersThisMonth ?? 0}</strong> / ${limitLabel}${sub.monthlyOrderLimitOverride ? ' <span style="font-size:10px;color:#fbbf24;">custom</span>' : ''}`;
+          const safeName = String(v.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          const actionHtml = `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button onclick="openSubscriberModal('${v.shopId}')" class="btn btn-secondary" style="padding:4px 8px;font-size:11px;">Manage</button>
+              ${status !== 'ACTIVE' ? `<button onclick="openRegisterModal('${v.shopId}', '${safeName}')" class="btn btn-primary" style="padding: 4px 8px; font-size: 11px;">Easy Split</button>` : `<span style="color: #34d399; font-weight: 600;">Active</span>`}
+            </div>`;
+
           const tr = document.createElement('tr');
           tr.innerHTML = `
             <td><strong>${v.name}</strong><div style="font-size:11px;color:var(--muted);">${v.ownerEmail || ''}</div></td>
             <td><code>${v.slug}</code></td>
-            <td><span class="badge badge-active">${sub.plan || 'FREE'}</span> <span style="font-size:11px;color:var(--muted);text-transform:capitalize;">(${sub.billingCycle || 'monthly'})</span></td>
-            <td><strong>${sub.ordersThisMonth ?? 0}</strong> / ${limitLabel}</td>
+            <td><span class="badge badge-active">${sub.plan || 'FREE'}</span> <span style="font-size:11px;color:var(--muted);text-transform:capitalize;">(${sub.billingCycle || 'monthly'})</span><div style="font-size:11px;color:var(--muted);">${sub.status || 'TRIAL'} · exp ${expLabel}</div>${customPriceBadge}</td>
+            <td>${limitCell}</td>
+            <td>${accessBadge}</td>
             <td><span class="badge ${badgeClass}">${status}</span></td>
             <td>${bank}</td>
-            <td>
-              ${status !== 'ACTIVE' ? `<button onclick="openRegisterModal('${v.shopId}', '${v.name}')" class="btn btn-primary" style="padding: 4px 8px; font-size: 11px;">Register Easy Split</button>` : `<span style="color: #34d399; font-weight: 600;">Active</span>`}
-            </td>
+            <td>${actionHtml}</td>
           `;
           tbody.appendChild(tr);
         });
@@ -767,6 +884,193 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Failed');
         alert('Sandbox simulation enabled successfully!');
+      } catch (err) {
+        alert('Error: ' + err.message);
+      }
+    }
+
+    function fmtAdminDate(v) {
+      if (!v) return '-';
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? '-' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    function toLocalInput(v) {
+      if (!v) return '';
+      const d = new Date(v);
+      if (Number.isNaN(d.getTime())) return '';
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+
+    function inputVal(id) {
+      const el = document.getElementById(id);
+      return el ? String(el.value || '').trim() : '';
+    }
+
+    function ensureSubPriceGrid() {
+      const grid = document.getElementById('subPriceGrid');
+      if (!grid || grid.children.length > 0) return;
+      grid.innerHTML = ['STARTER', 'GROWTH', 'ENTERPRISE'].map((p) => `
+        <div class="card" style="padding:12px;">
+          <div style="font-weight:800;color:#fff;margin-bottom:8px;">${p}</div>
+          <label class="form-label">Monthly final Rs.</label>
+          <input type="number" min="1" id="sub_${p}_m" class="form-input" placeholder="Plan price">
+          <label class="form-label" style="margin-top:8px;">Yearly final Rs.</label>
+          <input type="number" min="1" id="sub_${p}_y" class="form-input" placeholder="Plan price">
+          <label class="form-label" style="margin-top:8px;">Discount % (both cycles)</label>
+          <input type="number" min="1" max="90" id="sub_${p}_d" class="form-input" placeholder="e.g. 20">
+        </div>
+      `).join('');
+    }
+
+    function openSubscriberModal(shopId) {
+      const v = (window.adminVendors || []).find((x) => x.shopId === shopId);
+      if (!v) {
+        alert('Vendor not found. Refresh the list.');
+        return;
+      }
+      window._subVendor = v;
+      ensureSubPriceGrid();
+
+      const sub = v.subscription || {};
+      document.getElementById('subModalShopId').value = v.shopId;
+      document.getElementById('subModalShopName').textContent = v.name || v.slug || v.shopId;
+      document.getElementById('subPlan').value = sub.plan || 'FREE';
+      document.getElementById('subCycle').value = sub.billingCycle || 'monthly';
+      document.getElementById('subStatus').value = sub.status || 'TRIAL';
+      document.getElementById('subExpiry').value = toLocalInput(sub.expiryDate);
+      document.getElementById('subLimit').value = sub.monthlyOrderLimitOverride || '';
+      document.getElementById('subGrace').value = sub.graceOrdersAllowed ?? '';
+      document.getElementById('subResetUsage').checked = false;
+      document.getElementById('subSuspended').checked = Boolean(v.accessSuspended || sub.status === 'SUSPENDED');
+      document.getElementById('subAdminNote').value = sub.adminNote || v.subscriptionAccess?.reason || '';
+      document.getElementById('subBillingNotes').value = v.billingOverrides?.notes || '';
+
+      ['STARTER', 'GROWTH', 'ENTERPRISE'].forEach((p) => {
+        const o = v.billingOverrides?.plans?.[p] || {};
+        document.getElementById(`sub_${p}_m`).value = o.monthlyPriceRupees || '';
+        document.getElementById(`sub_${p}_y`).value = o.yearlyPriceRupees || '';
+        document.getElementById(`sub_${p}_d`).value = o.discountPercent || '';
+      });
+
+      const paid = ['STARTER', 'GROWTH', 'ENTERPRISE'].includes(sub.plan) ? sub.plan : 'GROWTH';
+      document.getElementById('subGrantPlan').value = paid;
+      document.getElementById('subGrantCycle').value = sub.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+      document.getElementById('subGrantAmount').value = '';
+      document.getElementById('subGrantDays').value = '';
+      document.getElementById('subGrantAmount').placeholder = 'Plan price';
+      document.getElementById('subGrantDays').placeholder = sub.billingCycle === 'yearly' ? '365' : '30';
+
+      document.getElementById('subscriberModal').style.display = 'flex';
+    }
+
+    function closeSubscriberModal() {
+      document.getElementById('subscriberModal').style.display = 'none';
+      window._subVendor = null;
+    }
+
+    async function saveSubscriber() {
+      const v = window._subVendor;
+      if (!v) return;
+      const note = inputVal('subAdminNote');
+      const suspended = document.getElementById('subSuspended').checked;
+      const body = {
+        plan: inputVal('subPlan'),
+        billingCycle: inputVal('subCycle'),
+        status: inputVal('subStatus'),
+        adminNote: note || null,
+        access: { suspended, reason: suspended ? (note || null) : null },
+        resetOrdersThisMonth: document.getElementById('subResetUsage').checked
+      };
+
+      const exp = inputVal('subExpiry');
+      if (exp) body.expiryDate = exp;
+
+      const lim = inputVal('subLimit');
+      if (lim !== '') body.monthlyOrderLimit = Number(lim);
+      else if (v.subscription?.monthlyOrderLimitOverride) body.monthlyOrderLimit = null;
+
+      const grace = inputVal('subGrace');
+      if (grace !== '') body.graceOrdersAllowed = Number(grace);
+
+      const paidPlans = ['STARTER', 'GROWTH', 'ENTERPRISE'];
+      const plansPayload = {};
+      let hasPriceInput = false;
+      let hadAnyPlanOverride = false;
+      paidPlans.forEach((p) => {
+        const m = inputVal(`sub_${p}_m`);
+        const y = inputVal(`sub_${p}_y`);
+        const d = inputVal(`sub_${p}_d`);
+        const existing = v.billingOverrides?.plans?.[p];
+        const hasAny = Boolean(m || y || d);
+        if (hasAny) {
+          hasPriceInput = true;
+          const obj = {};
+          if (m) obj.monthlyPriceRupees = Number(m);
+          if (y) obj.yearlyPriceRupees = Number(y);
+          if (d) obj.discountPercent = Number(d);
+          plansPayload[p] = obj;
+        } else if (existing) {
+          hadAnyPlanOverride = true;
+          plansPayload[p] = null;
+        }
+      });
+
+      const notes = inputVal('subBillingNotes');
+      const hadNotes = Boolean(v.billingOverrides?.notes);
+      const hadPlans = Object.keys(v.billingOverrides?.plans || {}).length > 0;
+      if (hasPriceInput || hadAnyPlanOverride || hadPlans || notes !== '' || hadNotes) {
+        body.billingOverrides = { notes, plans: plansPayload };
+      }
+
+      try {
+        const res = await fetch(`/api/admin/vendors/${v.shopId}/subscription`, {
+          method: 'PUT',
+          headers: getHeaders(),
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to save subscriber');
+        alert('Subscriber updated successfully.');
+        closeSubscriberModal();
+        await loadVendors();
+      } catch (err) {
+        alert('Error: ' + err.message);
+      }
+    }
+
+    async function grantSubscriberPlan() {
+      const v = window._subVendor;
+      if (!v) return;
+      const planId = inputVal('subGrantPlan');
+      const billingCycle = inputVal('subGrantCycle') || 'monthly';
+      const amountRaw = inputVal('subGrantAmount');
+      const daysRaw = inputVal('subGrantDays');
+      const note = inputVal('subAdminNote') || inputVal('subBillingNotes');
+
+      const body = { planId, billingCycle, note: note || undefined };
+      if (amountRaw !== '') {
+        const amt = Number(amountRaw);
+        if (!Number.isFinite(amt) || amt < 0) { alert('Invalid grant amount.'); return; }
+        body.amountRupees = amt;
+      }
+      if (daysRaw !== '') {
+        const d = Number(daysRaw);
+        if (!Number.isFinite(d) || d < 1) { alert('Invalid grant days.'); return; }
+        body.expiresInDays = Math.round(d);
+      }
+
+      try {
+        const res = await fetch(`/api/admin/vendors/${v.shopId}/subscription/grant`, {
+          method: 'POST',
+          headers: getHeaders(),
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to grant plan');
+        alert(`Plan granted to ${v.name || v.slug}.`);
+        await loadVendors();
       } catch (err) {
         alert('Error: ' + err.message);
       }

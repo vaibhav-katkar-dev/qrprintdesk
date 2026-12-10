@@ -36,6 +36,18 @@ PORT="${PORT:-3000}"
 LOCAL_URL="http://127.0.0.1:${PORT}"
 SVC_PATH="/usr/local/bin:/usr/bin:/bin"
 
+env_val() {
+  grep -E "^$1=" "$SERVER_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r' || true
+}
+
+public_url_candidate() {
+  local url="${PUBLIC_URL:-}"
+  [[ -z "$url" ]] && url="$(env_val PUBLIC_URL)"
+  [[ -z "$url" ]] && url="$(env_val SERVER_BASE_URL)"
+  [[ -z "$url" ]] && url="$(env_val SERVER_URL)"
+  printf '%s' "${url%/}"
+}
+
 log()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m[ok]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[warn]\033[0m %s\n' "$*"; }
@@ -52,6 +64,7 @@ Commands:
   token       Save a Cloudflare Tunnel token to $TOKEN_FILE (gitignored).
               Reads TUNNEL_TOKEN env or prompts interactively.
   status      Show cloudflared service status and detected public URL.
+  summary     Print concise Cloudflare status + public URL for START_SERVER.sh.
   logs        Show recent cloudflared logs (FOLLOW=1 to tail -f).
   stop        Stop/disable cloudflared tunnel services.
 
@@ -257,6 +270,36 @@ cmd_setup() {
   ok "Cloudflare Tunnel setup finished"
 }
 
+cmd_summary() {
+  local named_active=0 quick_active=0 mode="inactive" url health
+  if systemctl is-active --quiet "$NAMED_UNIT"; then named_active=1; fi
+  if systemctl is-active --quiet "$QUICK_UNIT"; then quick_active=1; fi
+  if [[ "$named_active" == "1" ]]; then mode="named"; elif [[ "$quick_active" == "1" ]]; then mode="quick"; fi
+
+  url="$(public_url_candidate)"
+  if [[ -z "$url" && "$mode" == "quick" ]]; then url="$(quick_url_from_logs || true)"; fi
+
+  if [[ "$mode" == "inactive" ]]; then
+    printf 'Cloudflare Tunnel : INACTIVE\n'
+  else
+    printf 'Cloudflare Tunnel : ACTIVE (%s)\n' "$mode"
+  fi
+  if [[ -n "$url" ]]; then
+    printf 'Public URL        : %s\n' "$url"
+    printf 'Public Health     : %s/health\n' "$url"
+    if curl -fsS --max-time 5 "${url}/health" >/dev/null 2>&1; then
+      printf 'Public Reachable  : yes\n'
+    else
+      printf 'Public Reachable  : not yet / check tunnel logs\n'
+    fi
+  else
+    printf 'Public URL        : (not detected yet)\n'
+    if [[ "$mode" == "named" ]]; then
+      printf 'Hint              : set PUBLIC_URL/SERVER_BASE_URL in %s/.env to the tunnel hostname\n' "$SERVER_DIR"
+    fi
+  fi
+}
+
 cmd_status() {
   echo "Token file : ${TOKEN_FILE}"
   if [[ -s "$TOKEN_FILE" ]]; then echo "Token      : present (hidden)"; else echo "Token      : missing"; fi
@@ -288,6 +331,7 @@ main() {
   case "$cmd" in
     setup|start)   cmd_setup ;;
     token|save-token) save_token ;;
+    summary)       cmd_summary ;;
     status)        cmd_status ;;
     logs)          cmd_logs ;;
     stop)          cmd_stop ;;

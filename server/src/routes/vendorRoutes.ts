@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { authenticateAgent, authenticateShop } from '../services/auth.js';
 import { createEasySplitVendor, updateEasySplitVendor } from '../services/cashfree.js';
-import { ACTIVE_ORDER_STATUSES, getPlatformSubscriptionConfig, getShopSubscription } from '../services/subscription.js';
+import { ACTIVE_ORDER_STATUSES, buildEffectivePlanConfigs, getPlatformSubscriptionConfig, getShopSubscription, normalizeShopBillingOverrides } from '../services/subscription.js';
 import { createPayUCheckoutParams } from '../services/payu.js';
 import { ShopDocument, OrderDocument, JobDocument, SettlementDocument, LedgerDocument } from '../types.js';
 
@@ -143,11 +143,13 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
         status: subInfo.subscription.status,
         billingCycle: subInfo.subscription.billingCycle,
         ordersThisMonth: subInfo.subscription.ordersThisMonth,
-        monthlyOrderLimit: subInfo.planConfig.monthlyOrderLimit,
+        monthlyOrderLimit: subInfo.subscription.monthlyOrderLimit,
         remainingOrders: subInfo.remainingOrders,
         usagePercent: subInfo.usagePercent,
         daysRemaining: subInfo.daysRemaining,
-        expiryDate: subInfo.subscription.expiryDate
+        expiryDate: subInfo.subscription.expiryDate,
+        canPrint: subInfo.canPrint,
+        accessSuspended: subInfo.accessSuspended
       }
     });
   });
@@ -1266,6 +1268,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
       isLimitReached: subInfo.isLimitReached,
       graceRemaining: subInfo.graceRemaining,
       canPrint: subInfo.canPrint,
+      accessSuspended: subInfo.accessSuspended,
       totalBilledRupees: subInfo.totalBilledRupees,
       billingHistory: subInfo.billingHistory,
       plans: subInfo.plans
@@ -1279,11 +1282,19 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     const auth = await getAuthenticatedShop(request, reply);
     if (!auth) return;
 
+    if (auth.shop.subscriptionAccess?.suspended || auth.shop.subscription?.status === 'SUSPENDED') {
+      return reply.code(403).send({ error: 'Subscription access is suspended by admin.' });
+    }
+
     const platformCfg = await getPlatformSubscriptionConfig(db);
+    const effectivePlans = buildEffectivePlanConfigs(
+      platformCfg.plans,
+      normalizeShopBillingOverrides(auth.shop.billingOverrides)
+    );
     const { allowedBillingCycles, defaultBillingCycle } = platformCfg.billingPolicy;
 
     const rawPlanId = String(request.body?.planId || '').toUpperCase().trim();
-    const targetPlan = platformCfg.plans[rawPlanId];
+    const targetPlan = effectivePlans[rawPlanId];
     if (!targetPlan || rawPlanId === 'FREE' || targetPlan.enabled === false) {
       return reply.code(400).send({ error: 'Selected plan is unavailable for purchase.' });
     }

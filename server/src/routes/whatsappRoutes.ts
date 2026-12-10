@@ -6,7 +6,7 @@ import { PDFDocument } from 'pdf-lib';
 import { uploadBufferToStorage, generateFileKey } from '../services/r2.js';
 import { WebSocketHub } from '../services/wsHub.js';
 import { outboxBus } from '../services/outboxWorker.js';
-import { incrementShopOrderCount } from '../services/subscription.js';
+import { getShopSubscription, incrementShopOrderCount } from '../services/subscription.js';
 import { OrderDocument, JobDocument, OutboxDocument, ShopDocument } from '../types.js';
 
 interface WhatsAppMediaMetadata {
@@ -256,6 +256,19 @@ export const whatsappRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }
 
               if (!shop) {
                 request.log.warn('[WhatsApp] No active shop found to route WhatsApp order');
+                continue;
+              }
+
+              const subInfo = await getShopSubscription(db, shop._id);
+              if (!subInfo.canPrint) {
+                await sendWhatsAppReply(
+                  phoneNumberId,
+                  from,
+                  subInfo.accessSuspended
+                    ? '❌ This shop\'s print service is temporarily suspended. Please contact the shopkeeper.'
+                    : '❌ This shop has reached its monthly print quota. Please ask the shopkeeper to upgrade the plan.',
+                  accessToken
+                );
                 continue;
               }
 

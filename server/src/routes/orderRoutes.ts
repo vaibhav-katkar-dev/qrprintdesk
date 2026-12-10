@@ -3,7 +3,7 @@ import { Db, ObjectId } from 'mongodb';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import QRCode from 'qrcode';
-import { headR2Object, getLocalFilePath } from '../services/r2.js';
+import { headR2Object, getLocalFilePath, MAX_UPLOAD_MB } from '../services/r2.js';
 import { countPdfPagesFromFile } from '../services/pdfPageCounter.js';
 import { calculateGrossPrintPaise, calculateOrderPrice, normalizePagesPerSheet } from '../services/pricing.js';
 import { createCashfreeOrderSession, fetchCashfreeOrderStatus } from '../services/cashfree.js';
@@ -61,6 +61,7 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
       payAtCounter: shop.payAtCounter ?? true,
       enableOnlinePayment: shop.enableOnlinePayment ?? false,
       agentOnline: isConnected,
+      maxUploadMb: MAX_UPLOAD_MB,
       sandbox: process.env.CASHFREE_ENV === 'SANDBOX'
     });
   });
@@ -161,8 +162,11 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
     const subInfo = await getShopSubscription(db, shop._id);
     if (!subInfo.canPrint) {
       return reply.code(403).send({
-        error: 'This store has reached its monthly print quota. Please notify the shopkeeper to upgrade their plan.',
-        limitReached: true
+        error: subInfo.accessSuspended
+          ? 'This store\'s print service is temporarily suspended. Please contact the shopkeeper.'
+          : 'This store has reached its monthly print quota. Please notify the shopkeeper to upgrade their plan.',
+        limitReached: !subInfo.accessSuspended,
+        accessSuspended: subInfo.accessSuspended
       });
     }
 

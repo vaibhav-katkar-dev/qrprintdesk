@@ -11,12 +11,24 @@ import {
   fetchOrderSettlements
 } from '../services/cashfree.js';
 import { JobDocument, ShopDocument, OrderDocument, SettlementDocument, LedgerDocument, BillingCyclePolicy, PlanPricingConfig } from '../types.js';
-import { getPlatformSubscriptionConfig, getShopSubscription, VENDOR_PLANS } from '../services/subscription.js';
+import { getPlatformSubscriptionConfig, getShopSubscription, grantShopSubscription, VENDOR_PLANS } from '../services/subscription.js';
 
 const ADMIN_SECRET = (process.env.ADMIN_SECRET_KEY || 'admin_secret_key_2026').trim();
 
 export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts) => {
   const db = opts.db;
+  const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+  const hashAdminToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+  const isAdminAuthorized = async (token: string): Promise<boolean> => {
+    if (!token) return false;
+    if (token === ADMIN_SECRET) return true;
+    if (!token.startsWith('admin_token_')) return false;
+    const session = await db.collection('admin_sessions').findOne({
+      tokenHash: hashAdminToken(token),
+      expiresAt: { $gt: new Date() }
+    });
+    return Boolean(session);
+  };
 
   // Security Guard: Check Admin Authorization for protected admin endpoints
   fastify.addHook('preHandler', async (request, reply) => {
@@ -30,7 +42,7 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
       const authHeader = (request.headers.authorization || request.headers['x-admin-key']) as string;
       const token = authHeader ? authHeader.replace(/^Bearer\s+/i, '').trim() : '';
 
-      if (!token || (token !== ADMIN_SECRET && !token.startsWith('admin_token_'))) {
+      if (!(await isAdminAuthorized(token))) {
         return reply.code(401).send({ error: 'Unauthorized: Valid Admin Credentials Required' });
       }
     }
@@ -46,13 +58,22 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
     }
 
     const token = `admin_token_${crypto.randomBytes(24).toString('hex')}`;
+    const now = new Date();
+    await db.collection('admin_sessions').deleteMany({ expiresAt: { $lt: now } });
+    await db.collection('admin_sessions').insertOne({
+      tokenHash: hashAdminToken(token),
+      username: (request.body?.username || 'admin').slice(0, 80),
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + ADMIN_SESSION_TTL_MS)
+    });
+
     return reply.send({
       success: true,
       token,
       admin: {
         role: 'SUPER_ADMIN',
         username: request.body?.username || 'admin',
-        loginTime: new Date().toISOString()
+        loginTime: now.toISOString()
       }
     });
   });
@@ -127,9 +148,17 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
           billingCycle: subInfo.subscription.billingCycle,
           status: subInfo.subscription.status,
           ordersThisMonth: subInfo.subscription.ordersThisMonth,
-          monthlyOrderLimit: subInfo.planConfig.monthlyOrderLimit,
-          expiryDate: subInfo.subscription.expiryDate
+          monthlyOrderLimit: subInfo.subscription.monthlyOrderLimit,
+          monthlyOrderLimitOverride: subInfo.subscription.monthlyOrderLimitOverride,
+          graceOrdersAllowed: subInfo.subscription.graceOrdersAllowed,
+          startDate: subInfo.subscription.startDate,
+          expiryDate: subInfo.subscription.expiryDate,
+          lastUpgradeDate: subInfo.subscription.lastUpgradeDate,
+          adminNote: subInfo.subscription.adminNote
         },
+        billingOverrides: s.billingOverrides || null,
+        subscriptionAccess: s.subscriptionAccess || null,
+        accessSuspended: Boolean(s.subscriptionAccess?.suspended) || subInfo.subscription.status === 'SUSPENDED',
         easySplit: s.easySplit || {
           vendorId: `CF_VEND_${s.slug.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10)}`,
           status: 'NOT_REGISTERED',
@@ -141,6 +170,288 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
     }));
 
     return reply.send({ vendors });
+  });
+
+  // ── Subscriber Management: per-shop plan, quota, access & price overrides ──
+  fastify.put<{
+    Params: { shopId: string };
+  }>('/admin/vendors/:shopId/subscription', async (request, reply) => {
+    const { shopId } = request.params;
+    if (!ObjectId.isValid(shopId)) return reply.code(400).send({ error: 'Invalid shopId' });
+    const shop = await db.collection<ShopDocument>('shops').findOne({ _id: new ObjectId(shopId) });
+    if (!shop) return reply.code(404).send({ error: 'Shop not found' });
+
+    const body = (request.body || {}) as any;
+    const platformCfg = await getPlatformSubscriptionConfig(db);
+    const now = new Date();
+    const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const PLAN_KEYS = ['FREE', 'STARTER', 'GROWTH', 'ENTERPRISE'] as const;
+    const VALID_STATUS = ['ACTIVE', 'EXPIRED', 'TRIAL', 'SUSPENDED'];
+    const parseDate = (v: any): Date | undefined => {
+      if (v === null || v === undefined || v === '') return undefined;
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? undefined : d;
+    };
+
+    let nextSub: any = shop.subscription ? { ...shop.subscription, history: [...(shop.subscription.history || [])] } : undefined;
+    let subscriptionChanged = false;
+    let nextAccess: any = shop.subscriptionAccess ? { ...shop.subscriptionAccess } : undefined;
+    let accessChanged = false;
+    let nextBilling: any = shop.billingOverrides ? JSON.parse(JSON.stringify(shop.billingOverrides)) : undefined;
+    let billingChanged = false;
+
+    // Access control (suspend / reactivate)
+    if (body.access !== undefined) {
+      accessChanged = true;
+      if (body.access === null) {
+        nextAccess = undefined;
+      } else {
+        nextAccess = nextAccess || {};
+        if (typeof body.access.suspended === 'boolean') nextAccess.suspended = body.access.suspended;
+        if (body.access.reason === null) delete nextAccess.reason;
+        else if (typeof body.access.reason === 'string') nextAccess.reason = body.access.reason.trim().slice(0, 300) || undefined;
+        nextAccess.updatedAt = now;
+        nextAccess.updatedBy = 'admin';
+      }
+    }
+
+    // Per-shop billing/price overrides (discounts)
+    if (body.billingOverrides !== undefined) {
+      billingChanged = true;
+      if (body.billingOverrides === null) {
+        nextBilling = undefined;
+      } else {
+        const incoming = body.billingOverrides || {};
+        const existingPlans = nextBilling?.plans && typeof nextBilling.plans === 'object' ? nextBilling.plans : {};
+        const plansOut: any = {};
+        for (const key of PLAN_KEYS) {
+          const existing = existingPlans[key];
+          const inc = incoming.plans && typeof incoming.plans === 'object' ? incoming.plans[key] : undefined;
+          if (inc === null) continue; // explicit clear for this plan
+          if (inc && typeof inc === 'object') {
+            const platformPlan = platformCfg.plans[key];
+            const clean: any = {};
+            const money = (v: any, max: number) => {
+              const n = Number(v);
+              if (!Number.isFinite(n) || n <= 0) return undefined;
+              return Math.min(Math.max(1, Math.round(n)), Math.max(1, Math.round(max)));
+            };
+            const m = money(inc.monthlyPriceRupees, platformPlan?.monthlyPriceRupees ?? 100000);
+            if (m !== undefined) clean.monthlyPriceRupees = m;
+            const y = money(inc.yearlyPriceRupees, platformPlan?.yearlyPriceRupees ?? 1000000);
+            if (y !== undefined) clean.yearlyPriceRupees = y;
+            const d = Number(inc.discountPercent);
+            if (Number.isFinite(d) && d > 0 && d <= 90) clean.discountPercent = Math.round(d * 100) / 100;
+            if (typeof inc.note === 'string' && inc.note.trim()) clean.note = inc.note.trim().slice(0, 200);
+            const exp = parseDate(inc.expiresAt);
+            if (exp) clean.expiresAt = exp;
+            if (Object.keys(clean).length > 0) {
+              clean.updatedAt = now;
+              plansOut[key] = clean;
+            }
+          } else if (existing) {
+            plansOut[key] = existing;
+          }
+        }
+        nextBilling = {
+          plans: plansOut,
+          notes: typeof incoming.notes === 'string' ? incoming.notes.trim().slice(0, 300) || undefined : nextBilling?.notes,
+          updatedAt: now,
+          updatedBy: 'admin'
+        };
+      }
+    }
+
+    // Subscription fields
+    const wantsSubscriptionChange =
+      body.plan !== undefined || body.status !== undefined || body.expiryDate !== undefined ||
+      body.billingCycle !== undefined || body.monthlyOrderLimit !== undefined ||
+      body.graceOrdersAllowed !== undefined || body.resetOrdersThisMonth === true ||
+      body.adminNote !== undefined;
+
+    if (wantsSubscriptionChange) {
+      subscriptionChanged = true;
+      if (!nextSub) {
+        if (body.plan === undefined) {
+          return reply.code(400).send({ error: 'No subscription exists for this shop; provide plan to create one.' });
+        }
+        const p = String(body.plan).toUpperCase();
+        const plan = platformCfg.plans[p];
+        if (!plan) return reply.code(400).send({ error: 'Invalid plan' });
+        const cycle = body.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+        const days = cycle === 'yearly' ? 365 : 30;
+        nextSub = {
+          plan: p,
+          billingCycle: cycle,
+          status: body.status || (p === 'FREE' ? 'TRIAL' : 'ACTIVE'),
+          startDate: now,
+          expiryDate: new Date(now.getTime() + days * 24 * 60 * 60 * 1000),
+          monthlyOrderLimit: plan.monthlyOrderLimit,
+          ordersThisMonth: 0,
+          lastResetMonth: currentMonthStr,
+          graceOrdersAllowed: p === 'FREE' ? 10 : 25,
+          history: []
+        };
+      }
+
+      if (body.plan !== undefined) {
+        const p = String(body.plan).toUpperCase();
+        const plan = platformCfg.plans[p];
+        if (!plan) return reply.code(400).send({ error: 'Invalid plan' });
+        const cycle = body.billingCycle === 'yearly' || body.billingCycle === 'monthly'
+          ? body.billingCycle
+          : (nextSub.billingCycle || platformCfg.billingPolicy.defaultBillingCycle);
+        const days = cycle === 'yearly' ? 365 : 30;
+        const status = VALID_STATUS.includes(body.status) ? body.status : (p === 'FREE' ? 'TRIAL' : 'ACTIVE');
+        nextSub.plan = p;
+        nextSub.billingCycle = cycle;
+        nextSub.status = status;
+        nextSub.startDate = now;
+        nextSub.expiryDate = body.expiryDate === null
+          ? new Date('2099-12-31T23:59:59.000Z')
+          : (parseDate(body.expiryDate) || new Date(now.getTime() + days * 24 * 60 * 60 * 1000));
+        nextSub.monthlyOrderLimit = plan.monthlyOrderLimit;
+        delete nextSub.monthlyOrderLimitOverride;
+        nextSub.ordersThisMonth = 0;
+        nextSub.lastResetMonth = currentMonthStr;
+        nextSub.lastUpgradeDate = now;
+        nextSub.graceOrdersAllowed = Number.isFinite(Number(body.graceOrdersAllowed))
+          ? Math.max(0, Math.min(1000, Math.round(Number(body.graceOrdersAllowed))))
+          : (p === 'FREE' ? 10 : 25);
+      } else {
+        if (body.status !== undefined) {
+          if (!VALID_STATUS.includes(body.status)) return reply.code(400).send({ error: 'Invalid subscription status' });
+          nextSub.status = body.status;
+        }
+        if (body.billingCycle !== undefined) {
+          if (body.billingCycle !== 'monthly' && body.billingCycle !== 'yearly') return reply.code(400).send({ error: 'Invalid billingCycle' });
+          nextSub.billingCycle = body.billingCycle;
+        }
+        if (body.expiryDate !== undefined) {
+          const d = parseDate(body.expiryDate);
+          if (d) nextSub.expiryDate = d;
+        }
+      }
+
+      if (body.monthlyOrderLimit !== undefined) {
+        if (body.monthlyOrderLimit === null) {
+          delete nextSub.monthlyOrderLimitOverride;
+          const plan = platformCfg.plans[nextSub.plan] || platformCfg.plans.FREE;
+          nextSub.monthlyOrderLimit = plan.monthlyOrderLimit;
+        } else {
+          const n = Number(body.monthlyOrderLimit);
+          if (!Number.isFinite(n) || n < 1 || n > 9999999) return reply.code(400).send({ error: 'Invalid monthlyOrderLimit' });
+          nextSub.monthlyOrderLimitOverride = Math.round(n);
+          nextSub.monthlyOrderLimit = Math.round(n);
+        }
+      }
+
+      if (body.graceOrdersAllowed !== undefined && body.plan === undefined) {
+        if (body.graceOrdersAllowed === null) delete nextSub.graceOrdersAllowed;
+        else {
+          const n = Number(body.graceOrdersAllowed);
+          if (!Number.isFinite(n) || n < 0 || n > 1000) return reply.code(400).send({ error: 'Invalid graceOrdersAllowed' });
+          nextSub.graceOrdersAllowed = Math.round(n);
+        }
+      }
+
+      if (body.resetOrdersThisMonth === true) {
+        nextSub.ordersThisMonth = 0;
+        nextSub.lastResetMonth = currentMonthStr;
+      }
+
+      if (body.adminNote !== undefined) {
+        if (body.adminNote === null || body.adminNote === '') delete nextSub.adminNote;
+        else nextSub.adminNote = String(body.adminNote).slice(0, 300);
+      }
+
+      if (nextAccess && nextSub.status === 'SUSPENDED' && nextAccess.suspended === undefined) nextAccess.suspended = true;
+      if (nextAccess && nextSub.status !== 'SUSPENDED' && body.access === undefined && shop.subscriptionAccess?.suspended && nextSub.status === 'ACTIVE') {
+        nextAccess.suspended = false;
+        accessChanged = true;
+      }
+    }
+
+    const $set: any = { updatedAt: now };
+    const $unset: any = {};
+    if (subscriptionChanged) $set.subscription = nextSub;
+    if (accessChanged) {
+      if (nextAccess) {
+        nextAccess.updatedAt = now;
+        nextAccess.updatedBy = 'admin';
+        $set.subscriptionAccess = nextAccess;
+      } else {
+        $unset.subscriptionAccess = '';
+      }
+    }
+    if (billingChanged) {
+      if (nextBilling) $set.billingOverrides = nextBilling;
+      else $unset.billingOverrides = '';
+    }
+
+    await db.collection<ShopDocument>('shops').updateOne(
+      { _id: shop._id },
+      Object.keys($unset).length > 0 ? { $set, $unset } : { $set }
+    );
+
+    const subInfo = await getShopSubscription(db, shop._id);
+    return reply.send({
+      success: true,
+      subscription: subInfo.subscription,
+      planConfig: subInfo.planConfig,
+      accessSuspended: subInfo.accessSuspended,
+      billingOverrides: nextBilling || null,
+      subscriptionAccess: nextAccess || null
+    });
+  });
+
+  // Admin grant plan without payment (records ADMIN billing history)
+  fastify.post<{
+    Params: { shopId: string };
+    Body: {
+      planId?: string;
+      billingCycle?: 'monthly' | 'yearly';
+      amountRupees?: number;
+      expiresInDays?: number;
+      note?: string;
+    };
+  }>('/admin/vendors/:shopId/subscription/grant', async (request, reply) => {
+    const { shopId } = request.params;
+    if (!ObjectId.isValid(shopId)) return reply.code(400).send({ error: 'Invalid shopId' });
+    const shop = await db.collection<ShopDocument>('shops').findOne({ _id: new ObjectId(shopId) });
+    if (!shop) return reply.code(404).send({ error: 'Shop not found' });
+
+    const body = request.body || {};
+    const planId = String(body.planId || '').toUpperCase();
+    if (!['STARTER', 'GROWTH', 'ENTERPRISE'].includes(planId)) {
+      return reply.code(400).send({ error: 'planId must be STARTER, GROWTH, or ENTERPRISE' });
+    }
+    const billingCycle = body.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+    if (body.amountRupees !== undefined) {
+      const amt = Number(body.amountRupees);
+      if (!Number.isFinite(amt) || amt < 0 || amt > 1000000) return reply.code(400).send({ error: 'Invalid amountRupees' });
+    }
+    if (body.expiresInDays !== undefined) {
+      const d = Number(body.expiresInDays);
+      if (!Number.isFinite(d) || d < 1 || d > 3650) return reply.code(400).send({ error: 'Invalid expiresInDays' });
+    }
+
+    try {
+      await grantShopSubscription({
+        db,
+        shopId: new ObjectId(shopId),
+        planId: planId as 'STARTER' | 'GROWTH' | 'ENTERPRISE',
+        billingCycle,
+        amountRupees: body.amountRupees,
+        expiresInDays: body.expiresInDays,
+        adminNote: body.note,
+        grantedBy: 'admin'
+      });
+      const subInfo = await getShopSubscription(db, new ObjectId(shopId));
+      return reply.send({ success: true, subscription: subInfo.subscription, planConfig: subInfo.planConfig });
+    } catch (err: any) {
+      return reply.code(400).send({ error: err.message || 'Failed to grant subscription' });
+    }
   });
 
   // ── Admin Plan Management & Purchase Policy Settings ─────────────────────

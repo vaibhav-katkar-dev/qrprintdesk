@@ -73,8 +73,12 @@ install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" "$PM2_HOME_DIR" "$PM2_HOME_DIR
 chown "$SERVICE_USER:$SERVICE_GROUP" "$SERVER_DIR/.env"
 chmod 600 "$SERVER_DIR/.env"
 
-# ── Deps ────────────────────────────────────────────────────────────
-if [[ ! -f "$SERVER_DIR/node_modules/tsx/dist/cli.mjs" ]]; then
+# ── Deps (reinstall when package files are newer than node_modules) ──
+need_deps=0
+if [[ ! -f "$SERVER_DIR/node_modules/tsx/dist/cli.mjs" ]]; then need_deps=1; fi
+if [[ -f "$SERVER_DIR/package.json" && "$SERVER_DIR/package.json" -nt "$SERVER_DIR/node_modules" ]]; then need_deps=1; fi
+if [[ -f "$SERVER_DIR/package-lock.json" && "$SERVER_DIR/package-lock.json" -nt "$SERVER_DIR/node_modules" ]]; then need_deps=1; fi
+if [[ "$need_deps" == "1" ]]; then
   log "Installing production dependencies"
   runuser -u "$SERVICE_USER" -- env HOME="$APP_DIR" PM2_HOME="$PM2_HOME_DIR" PATH="/usr/local/bin:/usr/bin:/bin" \
     bash -c "cd '$SERVER_DIR' && npm ci --omit=dev"
@@ -195,6 +199,14 @@ case "$tunnel_mode" in
 esac
 
 pm2_as_service status || true
+
+echo
+log "Cloudflare Tunnel status"
+if [[ -f "$CF_TUNNEL_SCRIPT" ]]; then
+  bash "$CF_TUNNEL_SCRIPT" summary || warn "Could not read Cloudflare Tunnel status"
+else
+  warn "Cloudflare Tunnel script missing: $CF_TUNNEL_SCRIPT"
+fi
 
 cat <<EOF
 

@@ -69,9 +69,10 @@ export interface BillingHistoryEntry {
   amountRupees: number;
   expiryDate?: Date;
   validUntil?: Date;
-  status: 'ACTIVE' | 'PAID' | 'TRIAL';
+  status: 'ACTIVE' | 'PAID' | 'TRIAL' | 'ADMIN';
   txnId?: string;
   checkoutOrderId?: string;
+  note?: string;
 }
 
 export type BillingCyclePolicy = 'both' | 'yearly_only' | 'monthly_only';
@@ -101,18 +102,43 @@ export interface PlatformSubscriptionConfig {
   updatedAt: Date;
 }
 
+export interface ShopPlanPriceOverride {
+  monthlyPriceRupees?: number;
+  yearlyPriceRupees?: number;
+  discountPercent?: number;
+  note?: string;
+  expiresAt?: Date;
+  updatedAt?: Date;
+}
+
+export interface ShopBillingOverrides {
+  plans?: Partial<Record<'FREE' | 'STARTER' | 'GROWTH' | 'ENTERPRISE', ShopPlanPriceOverride>>;
+  notes?: string;
+  updatedAt?: Date;
+  updatedBy?: string;
+}
+
+export interface SubscriptionAccessControl {
+  suspended?: boolean;
+  reason?: string;
+  updatedAt?: Date;
+  updatedBy?: string;
+}
+
 export interface VendorSubscription {
   plan: 'FREE' | 'STARTER' | 'GROWTH' | 'ENTERPRISE';
   billingCycle: 'monthly' | 'yearly';
-  status: 'ACTIVE' | 'EXPIRED' | 'TRIAL';
+  status: 'ACTIVE' | 'EXPIRED' | 'TRIAL' | 'SUSPENDED';
   startDate: Date;
   expiryDate: Date;
   monthlyOrderLimit: number;
+  monthlyOrderLimitOverride?: number;
   ordersThisMonth: number;
   lastResetMonth: string; // e.g. '2026-11'
   graceOrdersAllowed?: number;
   lastUpgradeDate?: Date;
   lastPaymentTxnId?: string;
+  adminNote?: string;
   history?: BillingHistoryEntry[];
 }
 
@@ -133,6 +159,8 @@ export interface ShopDocument {
     address?: string;
   } | null;
   subscription?: VendorSubscription;
+  billingOverrides?: ShopBillingOverrides;
+  subscriptionAccess?: SubscriptionAccessControl;
   pricing: {
     bwPerPagePaise: number;
     colorPerPagePaise: number;

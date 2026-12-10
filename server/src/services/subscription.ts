@@ -5,7 +5,9 @@ import {
   BillingPolicyConfig,
   PlanPricingConfig,
   PlatformSubscriptionConfig,
+  ShopBillingOverrides,
   ShopDocument,
+  ShopPlanPriceOverride,
   VendorSubscription
 } from '../types.js';
 
@@ -160,6 +162,107 @@ export function resolvePlanPricing(raw: PlanPricingConfig): PlanConfig {
   };
 }
 
+const PLAN_KEYS = ['FREE', 'STARTER', 'GROWTH', 'ENTERPRISE'] as const;
+type PlanKey = (typeof PLAN_KEYS)[number];
+
+export function normalizeShopBillingOverrides(raw: unknown): ShopBillingOverrides | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const input = raw as any;
+  const out: ShopBillingOverrides = {};
+
+  if (typeof input.notes === 'string' && input.notes.trim()) {
+    out.notes = input.notes.trim().slice(0, 300);
+  }
+
+  const plansIn = input.plans && typeof input.plans === 'object' ? input.plans : null;
+  if (plansIn) {
+    const plans: NonNullable<ShopBillingOverrides['plans']> = {};
+    for (const key of PLAN_KEYS) {
+      const p = plansIn[key];
+      if (!p || typeof p !== 'object') continue;
+      const clean: ShopPlanPriceOverride = {};
+      const money = (v: unknown) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n > 0 ? Math.round(n) : undefined;
+      };
+      const m = money(p.monthlyPriceRupees);
+      if (m) clean.monthlyPriceRupees = m;
+      const y = money(p.yearlyPriceRupees);
+      if (y) clean.yearlyPriceRupees = y;
+      const d = Number(p.discountPercent);
+      if (Number.isFinite(d) && d > 0 && d <= 90) clean.discountPercent = Math.round(d * 100) / 100;
+      if (typeof p.note === 'string' && p.note.trim()) clean.note = p.note.trim().slice(0, 200);
+      if (p.expiresAt) {
+        const dt = new Date(p.expiresAt);
+        if (!Number.isNaN(dt.getTime())) clean.expiresAt = dt;
+      }
+      if (Object.keys(clean).length > 0) {
+        clean.updatedAt = new Date();
+        plans[key] = clean;
+      }
+    }
+    if (Object.keys(plans).length > 0) out.plans = plans;
+  }
+
+  if (!out.plans && !out.notes) return null;
+  const updated = input.updatedAt ? new Date(input.updatedAt) : new Date();
+  out.updatedAt = Number.isNaN(updated.getTime()) ? new Date() : updated;
+  if (typeof input.updatedBy === 'string') out.updatedBy = input.updatedBy.slice(0, 80);
+  return out;
+}
+
+export function applyShopPlanPriceOverride(
+  plan: PlanConfig,
+  override?: ShopPlanPriceOverride | null,
+  now = Date.now()
+): PlanConfig {
+  if (!override) return plan;
+  const expiresAt = override.expiresAt ? new Date(override.expiresAt).getTime() : null;
+  if (expiresAt !== null && expiresAt < now) return plan;
+
+  const clampToCatalog = (value: unknown, max: number): number | undefined => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return undefined;
+    return Math.min(Math.max(1, Math.round(n)), Math.max(1, Math.round(max)));
+  };
+  const discountPct =
+    typeof override.discountPercent === 'number' && override.discountPercent > 0
+      ? Math.min(90, override.discountPercent)
+      : 0;
+
+  let monthlyFinal = plan.effectiveMonthlyPriceRupees;
+  let yearlyFinal = plan.effectiveYearlyPriceRupees;
+
+  const monthlyAbs = clampToCatalog(override.monthlyPriceRupees, plan.monthlyPriceRupees);
+  if (monthlyAbs !== undefined) monthlyFinal = monthlyAbs;
+  else if (discountPct > 0) monthlyFinal = Math.max(1, Math.round(plan.effectiveMonthlyPriceRupees * (1 - discountPct / 100)));
+
+  const yearlyAbs = clampToCatalog(override.yearlyPriceRupees, plan.yearlyPriceRupees);
+  if (yearlyAbs !== undefined) yearlyFinal = yearlyAbs;
+  else if (discountPct > 0) yearlyFinal = Math.max(1, Math.round(plan.effectiveYearlyPriceRupees * (1 - discountPct / 100)));
+
+  const pricing: PlanPricingConfig = {
+    ...plan,
+    monthlyDiscountPriceRupees: monthlyFinal < plan.monthlyPriceRupees ? monthlyFinal : null,
+    yearlyDiscountPriceRupees: yearlyFinal < plan.yearlyPriceRupees ? yearlyFinal : null
+  };
+  return resolvePlanPricing(pricing);
+}
+
+export function buildEffectivePlanConfigs(
+  plans: Record<string, PlanConfig>,
+  overrides?: ShopBillingOverrides | null
+): Record<string, PlanConfig> {
+  const now = Date.now();
+  const out: Record<string, PlanConfig> = {};
+  for (const key of PLAN_KEYS) {
+    const base = plans[key];
+    if (!base) continue;
+    out[key] = applyShopPlanPriceOverride(base, overrides?.plans?.[key], now);
+  }
+  return out;
+}
+
 function normalizeBillingPolicy(raw?: Partial<BillingPolicyConfig>): BillingPolicyConfig {
   const allowed: BillingCyclePolicy =
     raw?.allowedBillingCycles === 'yearly_only' || raw?.allowedBillingCycles === 'monthly_only'
@@ -248,6 +351,7 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
   isLimitReached: boolean;
   graceRemaining: number;
   canPrint: boolean;
+  accessSuspended: boolean;
   totalBilledRupees: number;
   billingHistory: BillingHistoryEntry[];
 }> {
@@ -256,6 +360,8 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
     db.collection<ShopDocument>('shops').findOne({ _id: sId }),
     getPlatformSubscriptionConfig(db)
   ]);
+  const billingOverrides = normalizeShopBillingOverrides(shop?.billingOverrides);
+  const effectivePlans = buildEffectivePlanConfigs(platformCfg.plans, billingOverrides);
 
   const now = new Date();
   const currentMonthStr = getCurrentMonthStr();
@@ -265,7 +371,7 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
 
   if (!shop?.subscription) {
     const exp = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
-    const freePlan = platformCfg.plans.FREE;
+    const freePlan = effectivePlans.FREE;
     sub = {
       plan: 'FREE',
       billingCycle: 'monthly',
@@ -316,10 +422,14 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
     }
   }
 
-  const planConfig = platformCfg.plans[sub.plan] || platformCfg.plans.FREE;
+  const planConfig = effectivePlans[sub.plan] || effectivePlans.FREE;
 
-  // Keep limit synced with latest plan config from DB unless shop has a higher custom override
-  const effectiveLimit = planConfig.monthlyOrderLimit || sub.monthlyOrderLimit;
+  // Admin can pin a per-shop quota override; otherwise sync to the effective plan limit.
+  const limitOverride = Number(sub.monthlyOrderLimitOverride);
+  const hasLimitOverride = Number.isFinite(limitOverride) && limitOverride > 0;
+  const effectiveLimit = hasLimitOverride
+    ? Math.min(9999999, Math.round(limitOverride))
+    : (planConfig.monthlyOrderLimit || sub.monthlyOrderLimit);
   sub.monthlyOrderLimit = effectiveLimit;
 
   // Count authoritative live server orders for this billing period / month
@@ -353,7 +463,8 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
   const isNearLimit = limit < 999999 && used >= Math.floor(limit * 0.8) && used < limit;
   const isLimitReached = limit < 999999 && used >= limit;
   const graceRemaining = limit >= 999999 ? 999999 : Math.max(0, limit + grace - used);
-  const canPrint = limit >= 999999 || used < limit + grace;
+  const accessSuspended = Boolean(shop?.subscriptionAccess?.suspended) || sub.status === 'SUSPENDED';
+  const canPrint = !accessSuspended && (limit >= 999999 || used < limit + grace);
 
   const rawHistory: BillingHistoryEntry[] = (Array.isArray(sub.history) && sub.history.length > 0)
     ? [...sub.history].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
@@ -383,7 +494,7 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
     subscription: sub,
     planConfig,
     billingPolicy: platformCfg.billingPolicy,
-    plans: platformCfg.plans,
+    plans: effectivePlans,
     usagePercent,
     remainingOrders,
     daysRemaining,
@@ -391,6 +502,7 @@ export async function getShopSubscription(db: Db, shopId: ObjectId | string): Pr
     isLimitReached,
     graceRemaining,
     canPrint,
+    accessSuspended,
     totalBilledRupees,
     billingHistory
   };
@@ -432,7 +544,9 @@ export async function upgradeShopSubscription(params: {
     db.collection<ShopDocument>('shops').findOne({ _id: sId })
   ]);
 
-  const plan = platformCfg.plans[planId];
+  const billingOverrides = normalizeShopBillingOverrides(shopDoc?.billingOverrides);
+  const effectivePlans = buildEffectivePlanConfigs(platformCfg.plans, billingOverrides);
+  const plan = effectivePlans[planId];
   if (!plan || planId === ('FREE' as any)) {
     throw new Error(`Invalid plan ID: ${planId}`);
   }
@@ -501,6 +615,91 @@ export async function upgradeShopSubscription(params: {
       { $set: { status: 'COMPLETED', completedAt: now, paymentTxnId } }
     );
   }
+
+  return newSub;
+}
+
+/**
+ * Admin-granted subscription (no payment gateway). Records an ADMIN billing entry.
+ */
+export async function grantShopSubscription(params: {
+  db: Db;
+  shopId: ObjectId | string;
+  planId: 'STARTER' | 'GROWTH' | 'ENTERPRISE';
+  billingCycle: 'monthly' | 'yearly';
+  amountRupees?: number;
+  expiresInDays?: number;
+  adminNote?: string;
+  grantedBy?: string;
+}): Promise<VendorSubscription> {
+  const { db, planId, billingCycle, amountRupees, expiresInDays, adminNote, grantedBy } = params;
+  const sId = typeof params.shopId === 'string' ? new ObjectId(params.shopId) : params.shopId;
+
+  const [platformCfg, shopDoc] = await Promise.all([
+    getPlatformSubscriptionConfig(db),
+    db.collection<ShopDocument>('shops').findOne({ _id: sId })
+  ]);
+  if (!shopDoc) throw new Error('Shop not found');
+
+  const billingOverrides = normalizeShopBillingOverrides(shopDoc.billingOverrides);
+  const effectivePlans = buildEffectivePlanConfigs(platformCfg.plans, billingOverrides);
+  const plan = effectivePlans[planId];
+  if (!plan || planId === ('FREE' as any)) {
+    throw new Error(`Invalid plan ID: ${planId}`);
+  }
+
+  const now = new Date();
+  const durationDays = Number.isFinite(Number(expiresInDays)) && Number(expiresInDays) > 0
+    ? Math.round(Number(expiresInDays))
+    : (billingCycle === 'yearly' ? 365 : 30);
+  const expiryDate = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
+  const currentMonthStr = getCurrentMonthStr();
+  const existingHistory = Array.isArray(shopDoc.subscription?.history) ? shopDoc.subscription!.history! : [];
+  const serverPrice = billingCycle === 'yearly' ? plan.effectiveYearlyPriceRupees : plan.effectiveMonthlyPriceRupees;
+  const priceRupees = typeof amountRupees === 'number' && amountRupees >= 0 ? Math.round(amountRupees) : serverPrice;
+  const txnId = `admin_grant_${now.getTime()}`;
+
+  const historyEntry: BillingHistoryEntry = {
+    id: txnId,
+    date: now,
+    plan: planId,
+    planName: plan.name,
+    billingCycle,
+    amountRupees: priceRupees,
+    expiryDate,
+    validUntil: expiryDate,
+    status: 'ADMIN',
+    txnId,
+    note: adminNote || (grantedBy ? `Granted by ${grantedBy}` : 'Admin granted subscription')
+  };
+
+  const newSub: VendorSubscription = {
+    plan: planId,
+    billingCycle,
+    status: 'ACTIVE',
+    startDate: now,
+    expiryDate,
+    monthlyOrderLimit: plan.monthlyOrderLimit,
+    ordersThisMonth: 0,
+    lastResetMonth: currentMonthStr,
+    graceOrdersAllowed: 25,
+    lastUpgradeDate: now,
+    lastPaymentTxnId: txnId,
+    adminNote: adminNote || undefined,
+    history: [historyEntry, ...existingHistory]
+  };
+
+  await db.collection<ShopDocument>('shops').updateOne(
+    { _id: sId },
+    {
+      $set: {
+        subscription: newSub,
+        'subscriptionAccess.suspended': false,
+        updatedAt: now
+      },
+      $unset: { 'subscriptionAccess.reason': '' }
+    }
+  );
 
   return newSub;
 }
