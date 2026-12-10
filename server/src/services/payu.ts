@@ -148,6 +148,9 @@ export function createPayUCheckoutParams(params: PayUPaymentParams): PayUCheckou
   const creds = getPayUCredentials();
   const amountRupees = (params.amountPaise / 100).toFixed(2);
   const txnid = params.orderId;
+  if (!txnid || txnid.length > 25) {
+    throw new Error('Invalid PayU transaction id: must be 1-25 characters');
+  }
   const productinfo = 'QrPrintDesk Counter Print';
   const firstname = (params.customerName || 'Customer').trim().replace(/[^a-zA-Z0-9 ]/g, '').slice(0, 30) || 'Customer';
   const email = (params.customerEmail || 'qrprintdesk@gmail.com').trim();

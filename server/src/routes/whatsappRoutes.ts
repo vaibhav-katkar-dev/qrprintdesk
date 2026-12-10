@@ -294,7 +294,7 @@ export const whatsappRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }
               const platformFeePaise = Math.round((grossPaise * platformFeePercent) / 100);
               const vendorSharePaise = grossPaise - platformFeePaise;
 
-              const orderId = `ord_wa_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+              const orderId = `ord_wa_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
               const tokenShort = orderId.slice(-4).toUpperCase();
               const now = new Date();
               const retentionHours = Math.max(1, Number(process.env.DEFAULT_RETENTION_HOURS || 24));

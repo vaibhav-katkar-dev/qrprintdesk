@@ -249,7 +249,7 @@ export const orderRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
       }
     }
 
-    const orderId = `ord_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const orderId = `ord_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
     const now = new Date();
     const retentionHours = Math.max(1, Number(process.env.DEFAULT_RETENTION_HOURS || 24));
     const retentionUntil = new Date(now.getTime() + retentionHours * 60 * 60 * 1000);

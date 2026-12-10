@@ -1,5 +1,6 @@
 ﻿import { FastifyPluginAsync } from 'fastify';
 import { Db, ObjectId } from 'mongodb';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { authenticateAgent, authenticateShop } from '../services/auth.js';
@@ -1326,7 +1327,8 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     }
 
     const amountPaise = Math.round(priceRupees * 100);
-    const orderId = `sub_${auth.shop.slug.slice(0, 10)}_${Date.now()}`;
+    const slugTag = auth.shop.slug.replace(/[^a-z0-9]/gi, '').slice(0, 6).toLowerCase() || 'shop';
+    const orderId = `sub_${slugTag}_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
 
     try {
       await db.collection('subscription_checkouts').insertOne({
