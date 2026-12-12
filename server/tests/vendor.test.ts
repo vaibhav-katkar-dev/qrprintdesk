@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { MongoClient, Db } from 'mongodb';
+import crypto from 'node:crypto';
 import { buildApp, AppInstance } from '../src/app.js';
 
 describe('Vendor Management & API Endpoints', () => {
@@ -8,6 +9,7 @@ describe('Vendor Management & API Endpoints', () => {
   let app: AppInstance;
   let agentToken: string;
   let shopSlug: string;
+  const adminAuthToken = 'admin_token_vendor_test_session';
 
   beforeAll(async () => {
     mongoClient = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017');
@@ -15,6 +17,24 @@ describe('Vendor Management & API Endpoints', () => {
     db = mongoClient.db('shopprint_test_vendor_suite');
     app = buildApp(db, mongoClient, false);
     await app.fastify.ready();
+
+    await db.collection('admin').insertOne({
+      email: 'admin@test.local',
+      username: 'Test Admin',
+      role: 'SUPER_ADMIN',
+      isActive: true,
+      passwordHash: '',
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+    await db.collection('admin_sessions').insertOne({
+      tokenHash: crypto.createHash('sha256').update(adminAuthToken).digest('hex'),
+      email: 'admin@test.local',
+      username: 'Test Admin',
+      role: 'SUPER_ADMIN',
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000)
+    });
   });
 
   afterAll(async () => {
@@ -195,7 +215,7 @@ describe('Vendor Management & API Endpoints', () => {
   });
 
   it('enforces Admin plan discounts, yearly-only policy, server checkout pricing, and idempotent upgrades', async () => {
-    const adminAuth = { authorization: 'Bearer admin_secret_key_2026' };
+    const adminAuth = { authorization: `Bearer ${adminAuthToken}` };
 
     // Reject unauthenticated admin plan update
     const unauth = await app.fastify.inject({

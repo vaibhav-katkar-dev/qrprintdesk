@@ -9,6 +9,8 @@ import { WebSocketHub } from '../services/wsHub.js';
 export const agentRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> = async (fastify, opts) => {
   const db = opts.db;
   const wsHub = opts.wsHub;
+  const lastHeartbeatWrites = new Map<string, number>();
+  const HEARTBEAT_WRITE_INTERVAL_MS = 60000;
 
   // Agent auth hook for all /agent/* routes
   fastify.addHook('preHandler', async (request, reply) => {
@@ -50,11 +52,17 @@ export const agentRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }> =
       db.collection<JobDocument>('jobs').countDocuments(query)
     ]);
 
-    // Update agent's heartbeat timestamp in memory/background without failing
-    db.collection('agents').updateOne(
-      { _id: agent._id },
-      { $set: { lastHeartbeat: new Date() } }
-    ).catch(() => {});
+    // Throttled heartbeat write (at most once per minute per agent) to reduce DB write load
+    const agentKey = agent._id.toString();
+    const nowMs = Date.now();
+    const lastWrite = lastHeartbeatWrites.get(agentKey) || 0;
+    if (nowMs - lastWrite > HEARTBEAT_WRITE_INTERVAL_MS) {
+      lastHeartbeatWrites.set(agentKey, nowMs);
+      db.collection('agents').updateOne(
+        { _id: agent._id },
+        { $set: { lastHeartbeat: new Date() } }
+      ).catch(() => {});
+    }
 
     return reply.send({
       jobs: jobs.map((j) => ({

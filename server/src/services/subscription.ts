@@ -277,14 +277,28 @@ function normalizeBillingPolicy(raw?: Partial<BillingPolicyConfig>): BillingPoli
   };
 }
 
-/**
- * Load platform-wide plan catalog & billing cycle policy from MongoDB (with safe defaults).
- */
-export async function getPlatformSubscriptionConfig(db: Db): Promise<{
+interface PlatformSubscriptionConfigResult {
   billingPolicy: BillingPolicyConfig;
   plans: Record<string, PlanConfig>;
   updatedAt: Date | null;
-}> {
+}
+
+let platformSubscriptionConfigCache: { value: PlatformSubscriptionConfigResult; expiresAt: number } | null = null;
+const PLATFORM_SUBSCRIPTION_CONFIG_CACHE_MS = Math.max(1000, Number(process.env.PLATFORM_CONFIG_CACHE_MS || 30000));
+
+export function invalidatePlatformSubscriptionConfigCache(): void {
+  platformSubscriptionConfigCache = null;
+}
+
+/**
+ * Load platform-wide plan catalog & billing cycle policy from MongoDB (with safe defaults).
+ */
+export async function getPlatformSubscriptionConfig(db: Db): Promise<PlatformSubscriptionConfigResult> {
+  const cached = platformSubscriptionConfigCache;
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
   const doc = await db.collection<PlatformSubscriptionConfig>('platform_settings').findOne({
     _id: 'subscription_config'
   });
@@ -318,11 +332,13 @@ export async function getPlatformSubscriptionConfig(db: Db): Promise<{
     plans[key] = resolvePlanPricing(merged);
   }
 
-  return {
+  const result: PlatformSubscriptionConfigResult = {
     billingPolicy,
     plans,
     updatedAt: doc?.updatedAt || null
   };
+  platformSubscriptionConfigCache = { value: result, expiresAt: Date.now() + PLATFORM_SUBSCRIPTION_CONFIG_CACHE_MS };
+  return result;
 }
 
 /**

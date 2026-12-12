@@ -9,6 +9,8 @@
   },
   "scripts": {
     "start": "tsx src/server.ts",
+    "start:prod": "node dist/server.js",
+    "build": "tsc -p tsconfig.json",
     "dev": "tsx watch src/server.ts",
     "seed": "tsx src/seed.ts",
     "admin:create": "tsx src/createAdminUser.ts",
@@ -36,13 +38,13 @@
     "pino": "^9.6.0",
     "qrcode": "^1.5.4",
     "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
     "ws": "^8.22.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
     "@types/ws": "^8.18.2",
     "autocannon": "^8.0.0",
-    "typescript": "^7.0.2",
     "vitest": "^5.0.5"
   }
 }

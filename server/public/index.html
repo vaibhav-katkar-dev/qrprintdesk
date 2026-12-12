@@ -4601,7 +4601,9 @@
         },
 
         startPolling() {
-          if (this.pollTimer) clearInterval(this.pollTimer);
+          if (this.pollTimer) { clearTimeout(this.pollTimer); this.pollTimer = null; }
+          let attempts = 0;
+          let delayMs = 1000;
           const checkStatus = async () => {
             if (!this.orderId) return;
             try {
@@ -4613,16 +4615,19 @@
                 if (data.jobStatus) this.jobStatus = data.jobStatus;
                 if (data.queuePosition) this.queuePos = data.queuePosition;
 
-                if (data.jobStatus === 'COMPLETED' || data.status === 'COMPLETED') {
-                  this.jobStatus = 'COMPLETED';
-                  this.orderStatus = 'COMPLETED';
-                  if (this.pollTimer) clearInterval(this.pollTimer);
+                if (data.jobStatus === 'COMPLETED' || data.status === 'COMPLETED' || data.status === 'CANCELLED' || data.status === 'FAILED') {
+                  this.jobStatus = data.jobStatus || this.jobStatus;
+                  this.orderStatus = data.status;
+                  this.pollTimer = null;
+                  return;
                 }
               }
             } catch (_) {}
+            attempts += 1;
+            delayMs = attempts < 5 ? 1000 : attempts < 20 ? 3000 : 5000;
+            this.pollTimer = setTimeout(checkStatus, delayMs);
           };
           checkStatus();
-          this.pollTimer = setInterval(checkStatus, 1000);
         },
 
         async downloadReceipt() {
@@ -4803,7 +4808,7 @@
         },
 
         resetToUpload() {
-          if (this.pollTimer) clearInterval(this.pollTimer);
+          if (this.pollTimer) { clearTimeout(this.pollTimer); this.pollTimer = null; }
           this.view = 'upload';
           this.step = 1;
           this.slideDir = 'next';

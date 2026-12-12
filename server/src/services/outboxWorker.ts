@@ -67,8 +67,8 @@ export class OutboxWorker {
       );
 
       if (!claimed) {
-        // Nothing pending; poll again in 1 second
-        this.scheduleNextPoll(1000);
+        // Nothing pending; poll again after a longer idle interval (event wake still fires instantly)
+        this.scheduleNextPoll(5000);
         return;
       }
 
@@ -127,6 +127,8 @@ export class OutboxWorker {
             status: { $in: ['DOWNLOADING', 'PRINT_SUBMITTED'] },
             updatedAt: { $lte: threshold }
           })
+          .limit(100)
+          .project({ jobId: 1, orderId: 1, shopId: 1, status: 1, updatedAt: 1, createdAt: 1 })
           .toArray();
 
         for (const job of stuckJobs) {
@@ -146,6 +148,8 @@ export class OutboxWorker {
         const orphanThreshold = new Date(Date.now() - 5 * 60 * 1000);
         const orphanedPaidOrders = await this.db.collection<OrderDocument>('orders')
           .find({ status: 'PAID', createdAt: { $lte: orphanThreshold } })
+          .limit(100)
+          .project({ orderId: 1, shopId: 1, status: 1, createdAt: 1 })
           .toArray();
 
         for (const order of orphanedPaidOrders) {
@@ -164,6 +168,8 @@ export class OutboxWorker {
         // ── Sweep 3: QUEUED jobs whose outbox has exhausted all retries ───────
         const queuedJobs = await this.db.collection<JobDocument>('jobs')
           .find({ status: 'QUEUED', updatedAt: { $lte: threshold } })
+          .limit(100)
+          .project({ jobId: 1, orderId: 1, shopId: 1, status: 1, updatedAt: 1, createdAt: 1 })
           .toArray();
 
         for (const job of queuedJobs) {

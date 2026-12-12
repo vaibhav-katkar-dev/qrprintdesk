@@ -27,6 +27,23 @@ const DEFAULT_PRINT_OPTIONS = {
   allowIDCardMerge: true,
 };
 
+// Keep analytics reads small: only fields used by vendor analytics aggregations.
+const ANALYTICS_ORDER_PROJECTION = {
+  status: 1,
+  createdAt: 1,
+  payAtCounter: 1,
+  customerPhone: 1,
+  customerName: 1,
+  'pricing.amountPaise': 1,
+  'pricing.vendorSharePaise': 1,
+  'pricing.platformFeePaise': 1,
+  'printOptions.copies': 1,
+  'printOptions.colorMode': 1,
+  'printOptions.duplexMode': 1,
+  'printOptions.stampPaperMode': 1,
+  'files.pageCount': 1
+} as const;
+
 export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (fastify, opts) => {
   const db = opts.db;
   const wsHub = opts.wsHub;
@@ -915,6 +932,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
 
     const orders = await db.collection<OrderDocument>('orders')
       .find({ shopId, createdAt: { $gte: startDate } })
+      .project(ANALYTICS_ORDER_PROJECTION)
       .toArray();
 
     const paidOrders = orders.filter(o => (ACTIVE_ORDER_STATUSES as readonly string[]).includes(o.status));
@@ -951,7 +969,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     }
 
     for (const o of paidOrders) {
-      const orderPages = (o.files || []).reduce((acc, f) => acc + (f.pageCount || 1), 0) * (o.printOptions?.copies || 1);
+      const orderPages = (o.files || []).reduce((acc: number, f: any) => acc + (f.pageCount || 1), 0) * (o.printOptions?.copies || 1);
       totalPages += orderPages;
       if (o.printOptions?.colorMode === 'color') {
         colorPages += orderPages;
@@ -1037,6 +1055,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
         createdAt: { $gte: sevenDaysAgo },
         status: { $in: [...ACTIVE_ORDER_STATUSES] }
       })
+      .project(ANALYTICS_ORDER_PROJECTION)
       .toArray();
 
     const dailyMap: Record<string, { date: string; orders: number; grossPaise: number; vendorPaise: number; totalPages: number }> = {};
@@ -1053,7 +1072,7 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
         dailyMap[key].orders++;
         dailyMap[key].grossPaise += o.pricing?.amountPaise || 0;
         dailyMap[key].vendorPaise += o.pricing?.amountPaise || 0;
-        const orderPages = (o.files || []).reduce((acc, f) => acc + (f.pageCount || 1), 0) * (o.printOptions?.copies || 1);
+        const orderPages = (o.files || []).reduce((acc: number, f: any) => acc + (f.pageCount || 1), 0) * (o.printOptions?.copies || 1);
         dailyMap[key].totalPages += orderPages;
       }
     }
@@ -1138,13 +1157,14 @@ export const vendorRoutes: FastifyPluginAsync<{ db: Db; wsHub?: any }> = async (
     // Always recompute current month from live orders and upsert
     const curOrders = await db.collection<OrderDocument>('orders')
       .find({ shopId, createdAt: { $gte: monthStart }, status: { $in: [...ACTIVE_ORDER_STATUSES] } })
+      .project(ANALYTICS_ORDER_PROJECTION)
       .toArray();
 
     let curGross = 0, curVendor = 0, curBw = 0, curColor = 0, curPages = 0;
     for (const o of curOrders) {
       curGross += o.pricing?.amountPaise || 0;
       curVendor += o.pricing?.amountPaise || 0;
-      const pg = (o.files || []).reduce((a, f) => a + (f.pageCount || 1), 0) * (o.printOptions?.copies || 1);
+      const pg = (o.files || []).reduce((a: number, f: any) => a + (f.pageCount || 1), 0) * (o.printOptions?.copies || 1);
       curPages += pg;
       if (o.printOptions?.colorMode === 'color') curColor += pg; else curBw += pg;
     }

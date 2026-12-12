@@ -7,8 +7,15 @@ export const dashboardRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub 
   const db = opts.db;
   const wsHub = opts.wsHub;
 
+  let statusSummaryCache: { payload: any; ts: number } | null = null;
+  const STATUS_SUMMARY_CACHE_MS = Math.max(1000, Number(process.env.STATUS_SUMMARY_CACHE_MS || 15000));
+
   // JSON summary API for dashboard stats
   fastify.get('/api/status/summary', async (request, reply) => {
+    if (statusSummaryCache && Date.now() - statusSummaryCache.ts < STATUS_SUMMARY_CACHE_MS) {
+      return reply.send(statusSummaryCache.payload);
+    }
+
     let mongoConnected = false;
     try {
       await db.command({ ping: 1 });
@@ -62,7 +69,7 @@ export const dashboardRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub 
     const grossRevenuePaise = ledgerSummary[0]?.totalGrossPaise || 0;
     const vendorSharePaise = ledgerSummary[0]?.totalVendorSharePaise || 0;
 
-    return reply.send({
+    const payload = {
       serverTime: new Date().toISOString(),
       uptimeSeconds: Math.floor(process.uptime()),
       mongoConnected,
@@ -98,7 +105,9 @@ export const dashboardRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub 
         createdAt: j.createdAt,
         updatedAt: j.updatedAt
       }))
-    });
+    };
+    statusSummaryCache = { payload, ts: Date.now() };
+    return reply.send(payload);
   });
 
   // Admin Web Dashboard HTML View
@@ -295,6 +304,7 @@ export const dashboardRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub 
     }
 
     async function fetchSummary() {
+      if (document.hidden) return;
       try {
         const res = await fetch('/api/status/summary');
         if (!res.ok) throw new Error('Failed to load status');
@@ -403,14 +413,14 @@ export const dashboardRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub 
     function toggleAutoRefresh(enabled) {
       if (timer) clearInterval(timer);
       if (enabled) {
-        timer = setInterval(fetchSummary, 5000);
+        timer = setInterval(fetchSummary, 30000);
       }
     }
 
     // Initial load
     loadShopQr();
     fetchSummary();
-    timer = setInterval(fetchSummary, 5000);
+    timer = setInterval(fetchSummary, 30000);
   </script>
 </body>
 </html>`);

@@ -94,6 +94,17 @@ export function buildApp(db: Db, mongoClient: MongoClient, startWorkers: boolean
     }
   });
 
+  // Keep JSON/form bodies small; large file uploads use multipart/raw streaming parsers.
+  const jsonBodyLimitBytes = Math.max(1024, Number(process.env.JSON_BODY_LIMIT_BYTES || 5 * 1024 * 1024));
+  app.addHook('onRequest', async (request, reply) => {
+    const contentType = String(request.headers['content-type'] || '').toLowerCase();
+    if (!contentType.includes('application/json') && !contentType.includes('application/x-www-form-urlencoded')) return;
+    const contentLength = Number(request.headers['content-length'] || 0);
+    if (contentLength > jsonBodyLimitBytes) {
+      return reply.code(413).send({ error: 'Request body too large' });
+    }
+  });
+
   // Register Multipart plugin for direct file uploads (uses MAX_FILE_SIZE_BYTES, streamed to disk)
   app.register(fastifyMultipart, {
     limits: {

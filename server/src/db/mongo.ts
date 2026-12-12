@@ -53,12 +53,22 @@ export async function ensureIndexes(db: Db): Promise<void> {
 
   // 11. Easy Split vendor lookup in shops
   await db.collection('shops').createIndex({ 'easySplit.vendorId': 1 }, { sparse: true });
+
+  // 12. Query-path indexes for vendor analytics, history and subscription checkouts
+  await db.collection('orders').createIndex({ shopId: 1, createdAt: -1 });
+  await db.collection('jobs').createIndex({ shopId: 1, createdAt: -1 });
+  await db.collection('analytics_monthly').createIndex({ shopId: 1, yearMonth: -1 });
+  await db.collection('subscription_checkouts').createIndex({ orderId: 1 });
+  await db.collection('subscription_checkouts').createIndex({ shopId: 1, createdAt: -1 });
+  await db.collection('subscription_checkouts').createIndex({ status: 1, createdAt: -1 });
 }
 
 export async function initMongo(uri: string, dbName: string = 'QrPrintDesk'): Promise<{ client: MongoClient; db: Db }> {
   const client = new MongoClient(uri, {
-    maxPoolSize: 50,
-    minPoolSize: 5,
+    maxPoolSize: 12,
+    minPoolSize: 1,
+    maxIdleTimeMS: 30000,
+    waitQueueTimeoutMS: 10000,
     ignoreUndefined: true
   });
   await client.connect();

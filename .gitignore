@@ -34,6 +34,7 @@ vendor-app/
 vendor-desktop/dist/
 vendor-desktop/installer/
 vendor-desktop/innosetup/
+server/dist/
 INSTALL_TUNNEL_SERVICE_PERMANENT.bat
 server.zip
 build.log

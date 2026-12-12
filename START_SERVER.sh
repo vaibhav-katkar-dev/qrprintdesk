@@ -78,7 +78,7 @@ rm -f "$SERVER_DIR/public/QrPrintDesk_Vendor_Setup.exe"
 
 # ── Deps (reinstall when package files are newer than node_modules) ──
 need_deps=0
-if [[ ! -f "$SERVER_DIR/node_modules/tsx/dist/cli.mjs" ]]; then need_deps=1; fi
+if [[ ! -f "$SERVER_DIR/node_modules/typescript/bin/tsc" ]]; then need_deps=1; fi
 if [[ -f "$SERVER_DIR/package.json" && "$SERVER_DIR/package.json" -nt "$SERVER_DIR/node_modules" ]]; then need_deps=1; fi
 if [[ -f "$SERVER_DIR/package-lock.json" && "$SERVER_DIR/package-lock.json" -nt "$SERVER_DIR/node_modules" ]]; then need_deps=1; fi
 if [[ "$need_deps" == "1" ]]; then
@@ -87,6 +87,20 @@ if [[ "$need_deps" == "1" ]]; then
     bash -c "cd '$SERVER_DIR' && npm ci --omit=dev"
 fi
 ok "Dependencies ready"
+
+# ── Compiled production build (dist/server.js) ──────────────────────
+need_build=0
+if [[ ! -f "$SERVER_DIR/dist/server.js" ]]; then
+  need_build=1
+elif find "$SERVER_DIR/src" -type f -newer "$SERVER_DIR/dist/server.js" -print -quit | grep -q .; then
+  need_build=1
+fi
+if [[ "$need_build" == "1" ]]; then
+  log "Building production JavaScript (tsc -> dist/)"
+  runuser -u "$SERVICE_USER" -- env HOME="$APP_DIR" PM2_HOME="$PM2_HOME_DIR" PATH="/usr/local/bin:/usr/bin:/bin" \
+    bash -c "cd '$SERVER_DIR' && npm run build"
+fi
+ok "Production build ready"
 
 pm2_as_service() {
   runuser -u "$SERVICE_USER" -- env HOME="$APP_DIR" PM2_HOME="$PM2_HOME_DIR" PATH="$SVC_PATH" "$PM2_BIN" "$@"

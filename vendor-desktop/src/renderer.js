@@ -5,7 +5,9 @@
 let config = null;
 let ws = null;
 let wsReconnectTimer = null;
+let wsReconnectAttempts = 0;
 let dashboardPollTimer = null;
+let _lastSubscriptionFetch = 0;
 let _connApplied = 'connecting';
 let _connFailures = 0;
 let _connDroppedAt = null;
@@ -450,6 +452,7 @@ function initWebSocket() {
     ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
+      wsReconnectAttempts = 0;
       updateConnectionStatus('online');
       logPrinterActivity('[ONLINE] Connected to QrPrintDesk Cloud Engine', 'green');
       refreshDashboard();
@@ -482,8 +485,13 @@ function initWebSocket() {
       } catch (err) { console.error('WS message error:', err); }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       updateConnectionStatus('disconnected');
+      const code = event && event.code;
+      if (code === 4003 || code === 4008) {
+        logPrinterActivity('[AUTH] Station token rejected - check vendor station setup', 'red');
+        return;
+      }
       logPrinterActivity('[RETRY] WebSocket disconnected - retrying...', 'orange');
       scheduleReconnect();
     };
@@ -513,7 +521,10 @@ function updateConnectionStatus(status) {
 
 function scheduleReconnect() {
   if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
-  wsReconnectTimer = setTimeout(initWebSocket, 4000);
+  const attempt = Math.min(wsReconnectAttempts, 6);
+  const delay = Math.min(60000, 4000 * Math.pow(2, attempt)) + Math.floor(Math.random() * 500);
+  wsReconnectAttempts += 1;
+  wsReconnectTimer = setTimeout(initWebSocket, delay);
 }
 
 function startDashboardPolling() {
@@ -521,7 +532,7 @@ function startDashboardPolling() {
   dashboardPollTimer = setInterval(() => {
     const dash = document.getElementById('page-dashboard');
     if (dash && dash.classList.contains('active')) refreshDashboard();
-  }, 25000);
+  }, 45000);
 }
 
 //  Prominent Job Notifier & Chime 
@@ -751,7 +762,10 @@ async function refreshDashboard(force = false) {
     allFetchedJobs = jobsData.jobs || [];
     updatePillCounts();
     applyDashboardFilter();
-    loadSubscriptionFromServer(force);
+    const subscriptionPageActive = document.getElementById('page-subscription')?.classList.contains('active');
+    if (subscriptionPageActive || Date.now() - _lastSubscriptionFetch > 60000) {
+      loadSubscriptionFromServer(force && subscriptionPageActive);
+    }
 
     // Pre-cache up to 3 active QUEUED jobs in background in case a WS arrival was missed
     const queuedToPrefetch = allFetchedJobs
@@ -3514,6 +3528,7 @@ async function loadSubscriptionFromServer(force = false) {
     if (!res.ok) return;
     const data = await res.json();
     if (!data || !data.subscription) return;
+    _lastSubscriptionFetch = Date.now();
     _desktopSubData = data;
 
     if (!_desktopCycleInitialized) {

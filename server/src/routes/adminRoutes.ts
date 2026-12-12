@@ -11,7 +11,7 @@ import {
   fetchOrderSettlements
 } from '../services/cashfree.js';
 import { JobDocument, ShopDocument, OrderDocument, SettlementDocument, LedgerDocument, BillingCyclePolicy, PlanPricingConfig, AdminUserDocument } from '../types.js';
-import { getPlatformSubscriptionConfig, getShopSubscription, grantShopSubscription, VENDOR_PLANS } from '../services/subscription.js';
+import { getPlatformSubscriptionConfig, getShopSubscription, grantShopSubscription, invalidatePlatformSubscriptionConfigCache, VENDOR_PLANS } from '../services/subscription.js';
 import { findActiveAdminUser, findActiveAdminByGoogle, markAdminGoogleLogin, normalizeAdminEmail, verifyAdminPassword } from '../services/adminUsers.js';
 import { verifyGoogleIdToken } from '../services/googleAuth.js';
 
@@ -888,6 +888,7 @@ export const adminRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts)
       { upsert: true }
     );
 
+    invalidatePlatformSubscriptionConfigCache();
     const refreshed = await getPlatformSubscriptionConfig(db);
     return reply.send({
       success: true,

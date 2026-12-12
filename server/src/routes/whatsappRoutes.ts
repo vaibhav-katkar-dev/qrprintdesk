@@ -146,6 +146,9 @@ export const whatsappRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }
         return;
       }
 
+      // Document/image -> print intake is disabled by default; text messaging stays active.
+      const mediaOrdersEnabled = (process.env.WHATSAPP_MEDIA_ORDERS_ENABLED || 'false').toLowerCase() === 'true';
+
       const entries = payload.entry || [];
 
       for (const entry of entries) {
@@ -185,6 +188,16 @@ export const whatsappRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub }
                   phoneNumberId,
                   from,
                   `ℹ️ We can only print PDF documents and images (JPG/PNG). Please send your document as a PDF or photo.`,
+                  accessToken
+                );
+                continue;
+              }
+
+              if (!mediaOrdersEnabled) {
+                await sendWhatsAppReply(
+                  phoneNumberId,
+                  from,
+                  `ℹ️ WhatsApp document printing is currently disabled. Please upload your file through the shop's web upload link instead.`,
                   accessToken
                 );
                 continue;
