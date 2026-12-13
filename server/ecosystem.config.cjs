@@ -10,12 +10,12 @@ module.exports = {
       instances: 1,
       autorestart: true,
       watch: false,
-      max_memory_restart: '450M',
+      max_memory_restart: '1100M',
       min_uptime: 10000,
       max_restarts: 10,
       env: {
         NODE_ENV: 'production',
-        NODE_OPTIONS: '--max-old-space-size=384'
+        NODE_OPTIONS: '--max-old-space-size=768'
       },
       error_file: 'logs/pm2-error.log',
       out_file: 'logs/pm2-out.log',

@@ -69,6 +69,7 @@ export async function initMongo(uri: string, dbName: string = 'QrPrintDesk'): Pr
     minPoolSize: 1,
     maxIdleTimeMS: 30000,
     waitQueueTimeoutMS: 10000,
+    serverSelectionTimeoutMS: 10000,
     ignoreUndefined: true
   });
   await client.connect();
