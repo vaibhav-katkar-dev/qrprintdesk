@@ -15,6 +15,8 @@ outboxBus.setMaxListeners(50);
 export class OutboxWorker {
   private workerId = `worker_${process.pid}_${crypto.randomBytes(4).toString('hex')}`;
   private isRunning = false;
+  private isProcessingBatch = false;
+  private rerunRequested = false;
   private pollTimeout: NodeJS.Timeout | null = null;
   private sweepInterval: NodeJS.Timeout | null = null;
   private wakeupListener: (() => void) | null = null;
@@ -26,10 +28,13 @@ export class OutboxWorker {
     this.isRunning = true;
 
     // ── Instant wake-up: listen for new outbox entries ────────────────────
-    // When fulfillPaidOrder emits 'outbox:new', cancel the pending 1-second
-    // sleep and process immediately. Latency: payment → WS push drops from
-    // ~1,000 ms (poll) to ~10–25 ms (event-driven).
+    // Single-flight guarded so bursts of outbox:new never spawn duplicate timer loops.
     this.wakeupListener = () => {
+      if (!this.isRunning) return;
+      if (this.isProcessingBatch) {
+        this.rerunRequested = true;
+        return;
+      }
       if (this.pollTimeout) {
         clearTimeout(this.pollTimeout);
         this.pollTimeout = null;
@@ -44,10 +49,24 @@ export class OutboxWorker {
 
   private scheduleNextPoll(delayMs: number): void {
     if (!this.isRunning) return;
-    this.pollTimeout = setTimeout(() => this.processOutboxBatch(), delayMs);
+    if (this.pollTimeout) {
+      clearTimeout(this.pollTimeout);
+      this.pollTimeout = null;
+    }
+    this.pollTimeout = setTimeout(() => {
+      this.pollTimeout = null;
+      this.processOutboxBatch();
+    }, delayMs);
   }
 
   public async processOutboxBatch(): Promise<void> {
+    if (this.isProcessingBatch) {
+      this.rerunRequested = true;
+      return;
+    }
+    this.isProcessingBatch = true;
+    this.rerunRequested = false;
+
     try {
       const now = new Date();
       // Atomic claim of pending outbox entries ready for dispatch
@@ -67,8 +86,7 @@ export class OutboxWorker {
       );
 
       if (!claimed) {
-        // Nothing pending; poll again after a longer idle interval (event wake still fires instantly)
-        this.scheduleNextPoll(5000);
+        this.scheduleNextPoll(this.rerunRequested ? 100 : 5000);
         return;
       }
 
@@ -108,10 +126,11 @@ export class OutboxWorker {
         );
       }
 
-      // Check immediately for another item
-      this.scheduleNextPoll(50);
+      this.scheduleNextPoll(100);
     } catch (err) {
       this.scheduleNextPoll(2000);
+    } finally {
+      this.isProcessingBatch = false;
     }
   }
 

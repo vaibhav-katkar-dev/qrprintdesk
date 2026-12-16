@@ -194,9 +194,9 @@ ensure_secret ADMIN_SECRET_KEY
 chown "$SERVICE_USER:$SERVICE_GROUP" "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 
-# ── 8. Dependencies + seed ───────────────────────────────────────────
-log "Installing production dependencies"
-as_service bash -c "cd '$SERVER_DIR' && npm ci --omit=dev"
+# ── 8. Dependencies, build + seed ────────────────────────────────────
+log "Installing production dependencies and building dist/"
+as_service bash -c "cd '$SERVER_DIR' && npm ci --omit=dev && npm run build"
 
 log "Seeding database (Atlas)"
 as_service bash -c "cd '$SERVER_DIR' && npm run seed"

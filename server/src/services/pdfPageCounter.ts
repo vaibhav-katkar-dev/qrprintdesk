@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { PDFDocument } from 'pdf-lib';
 
 const SCAN_WINDOW_BYTES = 128 * 1024;
-const PDF_LIB_MAX_BYTES = 15 * 1024 * 1024;
+const PDF_LIB_MAX_BYTES = 3 * 1024 * 1024; // Cap full AST parse on small VPS to protect CPU/RAM
 
 /**
  * Scan raw PDF bytes (latin1) for /Pages /Count in either key order,
@@ -63,10 +63,11 @@ export async function countPdfPagesFromFile(filePath: string, knownSize?: number
     }
 
     if (bestTree > 0) return bestTree;
+    if (totalLeaves > 0 && fileSize > PDF_LIB_MAX_BYTES) return totalLeaves;
 
     if (fileSize <= PDF_LIB_MAX_BYTES) {
       const fullBuf = await fs.promises.readFile(filePath);
-      const doc = await PDFDocument.load(fullBuf, { ignoreEncryption: true });
+      const doc = await PDFDocument.load(fullBuf, { ignoreEncryption: true, updateMetadata: false });
       const count = doc.getPageCount();
       if (count > 0) return count;
     }

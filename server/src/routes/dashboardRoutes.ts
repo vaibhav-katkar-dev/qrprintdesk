@@ -42,7 +42,10 @@ export const dashboardRoutes: FastifyPluginAsync<{ db: Db; wsHub?: WebSocketHub 
       db.collection('jobs').aggregate([
         { $group: { _id: '$status', count: { $sum: 1 } } }
       ]).toArray(),
-      db.collection<ShopDocument>('shops').find({}).toArray(),
+      db.collection<ShopDocument>('shops')
+        .find({})
+        .project({ name: 1, slug: 1, pricing: 1, isActive: 1 })
+        .toArray(),
       db.collection<JobDocument>('jobs').find({}).sort({ updatedAt: -1 }).limit(25).toArray(),
       db.collection<LedgerDocument>('ledger').aggregate([
         {

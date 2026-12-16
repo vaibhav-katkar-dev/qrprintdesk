@@ -175,11 +175,14 @@ export const authRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts) 
     let baseSlug = shopName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
     if (!baseSlug) baseSlug = 'shop';
 
-    // Ensure slug uniqueness
+    // Ensure slug uniqueness (bounded probes + random fallback)
     let slug = baseSlug;
     let suffix = 1;
-    while (await db.collection<ShopDocument>('shops').findOne({ slug })) {
+    while (suffix <= 20 && await db.collection<ShopDocument>('shops').findOne({ slug }, { projection: { _id: 1 } })) {
       slug = `${baseSlug}-${suffix++}`;
+    }
+    if (suffix > 20) {
+      slug = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
     }
 
     const { hash: pinHash } = { hash: hashToken(pin) };
@@ -366,8 +369,11 @@ export const authRoutes: FastifyPluginAsync<{ db: Db }> = async (fastify, opts) 
 
       let slug = baseSlug;
       let suffix = 1;
-      while (await db.collection<ShopDocument>('shops').findOne({ slug })) {
+      while (suffix <= 20 && await db.collection<ShopDocument>('shops').findOne({ slug }, { projection: { _id: 1 } })) {
         slug = `${baseSlug}-${suffix++}`;
+      }
+      if (suffix > 20) {
+        slug = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
       }
 
       const randomBackupPin = String(Math.floor(1000 + Math.random() * 9000));
