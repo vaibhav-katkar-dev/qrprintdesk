@@ -59,8 +59,10 @@ Usage: sudo bash $0 <command>
 
 Commands:
   setup       Install cloudflared and start the tunnel.
-              Uses server/config/tunnel_token.txt (or TUNNEL_TOKEN) for a
-              static named tunnel; otherwise starts a quick trycloudflare.com tunnel.
+              Token order: TUNNEL_TOKEN env -> CLOUDFLARE_TUNNEL_TOKEN/TUNNEL_TOKEN
+              in server/.env -> server/config/tunnel_token.txt.
+              With a token it starts a static named tunnel; otherwise a
+              quick trycloudflare.com tunnel.
   token       Save a Cloudflare Tunnel token to $TOKEN_FILE (gitignored).
               Reads TUNNEL_TOKEN env or prompts interactively.
   status      Show cloudflared service status and detected public URL.
@@ -114,6 +116,12 @@ install_cloudflared() {
 
 read_token() {
   local token="${TUNNEL_TOKEN:-}"
+  if [[ -z "$token" ]]; then
+    token="$(env_val CLOUDFLARE_TUNNEL_TOKEN)"
+  fi
+  if [[ -z "$token" ]]; then
+    token="$(env_val TUNNEL_TOKEN)"
+  fi
   if [[ -z "$token" && -f "$TOKEN_FILE" ]]; then
     token="$(tr -d '[:space:]' < "$TOKEN_FILE" || true)"
   fi
